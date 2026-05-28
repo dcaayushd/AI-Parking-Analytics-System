@@ -1,0 +1,32 @@
+{
+  "version": "0.1.0",
+  "description": "Seed golden dataset manifest for parking analytics evaluation.",
+  "samples": [
+    {
+      "id": "sample-daylight-overhead-001",
+      "camera_id": "cam-overhead-01",
+      "video_uri": "data/raw/site-main/daylight_overhead.mp4",
+      "layout_version": "layout-main-v1",
+      "labels_uri": "data/processed/site-main/daylight_overhead_labels.json",
+      "expected": {
+        "occupancy_f1_min": 0.95,
+        "false_free_rate_max": 0.02,
+        "event_latency_p95_seconds_max": 5.0
+      },
+      "hard_cases": ["moving_vehicles", "painted_lines", "partial_occlusion"]
+    }
+  ],
+  "metrics": [
+    "detection_precision",
+    "detection_recall",
+    "occupancy_precision",
+    "occupancy_recall",
+    "occupancy_f1",
+    "false_free_rate",
+    "false_occupied_rate",
+    "arrival_event_precision",
+    "departure_event_precision",
+    "dwell_time_mae_seconds",
+    "event_latency_p95_seconds"
+  ]
+}

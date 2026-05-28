@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "github": {
+      "description": "Repository, issue, and pull request context.",
+      "command": "github-mcp-server",
+      "args": []
+    },
+    "postgres": {
+      "description": "Production analytics database connection placeholder.",
+      "command": "postgres-mcp-server",
+      "args": []
+    },
+    "filesystem": {
+      "description": "Bounded project filesystem access.",
+      "command": "filesystem-mcp-server",
+      "args": ["."]
+    }
+  }
+}

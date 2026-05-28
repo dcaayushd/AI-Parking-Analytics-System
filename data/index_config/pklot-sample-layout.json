@@ -1,0 +1,2924 @@
+{
+  "schema_version": "1.0",
+  "source": {
+    "dataset": "Kaggle dataset: blanderbuss/parking-lot-dataset",
+    "dataset_url": "https://www.kaggle.com/datasets/blanderbuss/parking-lot-dataset",
+    "annotation": "data/external/kaggle/blanderbuss-parking-lot-dataset/PKLot/PKLot/PUCPR/Sunny/2012-09-11/2012-09-11_15_27_08.xml",
+    "license": "Unknown on Kaggle"
+  },
+  "camera": {
+    "id": "pklot-pucpr-camera",
+    "name": "PKLot PUCPR Camera",
+    "site_id": "pklot-pucpr",
+    "stream_uri": "file:///Users/dcaayushd/Development/Projects/AI-Parking-Analytics-System/data/external/kaggle/blanderbuss-parking-lot-dataset/PKLot/PKLot/PUCPR/Sunny/2012-09-11/2012-09-11_15_27_08.jpg",
+    "calibration_version": "pklot-pucpr-v1",
+    "frame_width": 1280.0,
+    "frame_height": 720.0,
+    "reference_image_uri": "/data/external/kaggle/blanderbuss-parking-lot-dataset/PKLot/PKLot/PUCPR/Sunny/2012-09-11/2012-09-11_15_27_08.jpg",
+    "enabled": true
+  },
+  "slots": [
+    {
+      "id": "PUCPR-1",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 278.0,
+            "y": 230.0
+          },
+          {
+            "x": 290.0,
+            "y": 186.0
+          },
+          {
+            "x": 324.0,
+            "y": 185.0
+          },
+          {
+            "x": 308.0,
+            "y": 230.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-2",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 325.0,
+            "y": 185.0
+          },
+          {
+            "x": 355.0,
+            "y": 185.0
+          },
+          {
+            "x": 344.0,
+            "y": 233.0
+          },
+          {
+            "x": 310.0,
+            "y": 233.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-3",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 355.0,
+            "y": 185.0
+          },
+          {
+            "x": 388.0,
+            "y": 186.0
+          },
+          {
+            "x": 374.0,
+            "y": 233.0
+          },
+          {
+            "x": 345.0,
+            "y": 230.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-4",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 389.0,
+            "y": 185.0
+          },
+          {
+            "x": 421.0,
+            "y": 184.0
+          },
+          {
+            "x": 412.0,
+            "y": 232.0
+          },
+          {
+            "x": 375.0,
+            "y": 231.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-5",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 421.0,
+            "y": 187.0
+          },
+          {
+            "x": 452.0,
+            "y": 190.0
+          },
+          {
+            "x": 441.0,
+            "y": 232.0
+          },
+          {
+            "x": 409.0,
+            "y": 231.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-6",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 470.0,
+            "y": 184.0
+          },
+          {
+            "x": 503.0,
+            "y": 187.0
+          },
+          {
+            "x": 492.0,
+            "y": 230.0
+          },
+          {
+            "x": 461.0,
+            "y": 229.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-7",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 505.0,
+            "y": 186.0
+          },
+          {
+            "x": 535.0,
+            "y": 188.0
+          },
+          {
+            "x": 530.0,
+            "y": 229.0
+          },
+          {
+            "x": 500.0,
+            "y": 228.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-8",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 538.0,
+            "y": 186.0
+          },
+          {
+            "x": 567.0,
+            "y": 186.0
+          },
+          {
+            "x": 562.0,
+            "y": 232.0
+          },
+          {
+            "x": 534.0,
+            "y": 232.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-9",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 571.0,
+            "y": 186.0
+          },
+          {
+            "x": 599.0,
+            "y": 184.0
+          },
+          {
+            "x": 597.0,
+            "y": 230.0
+          },
+          {
+            "x": 565.0,
+            "y": 230.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-10",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 603.0,
+            "y": 186.0
+          },
+          {
+            "x": 634.0,
+            "y": 188.0
+          },
+          {
+            "x": 631.0,
+            "y": 227.0
+          },
+          {
+            "x": 598.0,
+            "y": 230.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-11",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 634.0,
+            "y": 187.0
+          },
+          {
+            "x": 664.0,
+            "y": 188.0
+          },
+          {
+            "x": 664.0,
+            "y": 226.0
+          },
+          {
+            "x": 632.0,
+            "y": 224.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-12",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 669.0,
+            "y": 186.0
+          },
+          {
+            "x": 699.0,
+            "y": 188.0
+          },
+          {
+            "x": 699.0,
+            "y": 227.0
+          },
+          {
+            "x": 665.0,
+            "y": 225.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-13",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 705.0,
+            "y": 184.0
+          },
+          {
+            "x": 734.0,
+            "y": 185.0
+          },
+          {
+            "x": 734.0,
+            "y": 222.0
+          },
+          {
+            "x": 702.0,
+            "y": 222.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-14",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 736.0,
+            "y": 182.0
+          },
+          {
+            "x": 772.0,
+            "y": 183.0
+          },
+          {
+            "x": 769.0,
+            "y": 223.0
+          },
+          {
+            "x": 735.0,
+            "y": 225.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-15",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 775.0,
+            "y": 183.0
+          },
+          {
+            "x": 807.0,
+            "y": 182.0
+          },
+          {
+            "x": 805.0,
+            "y": 225.0
+          },
+          {
+            "x": 775.0,
+            "y": 225.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-16",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 807.0,
+            "y": 183.0
+          },
+          {
+            "x": 840.0,
+            "y": 185.0
+          },
+          {
+            "x": 842.0,
+            "y": 222.0
+          },
+          {
+            "x": 812.0,
+            "y": 220.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-17",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 844.0,
+            "y": 183.0
+          },
+          {
+            "x": 879.0,
+            "y": 188.0
+          },
+          {
+            "x": 876.0,
+            "y": 219.0
+          },
+          {
+            "x": 846.0,
+            "y": 222.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-18",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 880.0,
+            "y": 183.0
+          },
+          {
+            "x": 915.0,
+            "y": 182.0
+          },
+          {
+            "x": 915.0,
+            "y": 219.0
+          },
+          {
+            "x": 886.0,
+            "y": 219.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-19",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 918.0,
+            "y": 183.0
+          },
+          {
+            "x": 955.0,
+            "y": 182.0
+          },
+          {
+            "x": 956.0,
+            "y": 222.0
+          },
+          {
+            "x": 917.0,
+            "y": 222.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-20",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 956.0,
+            "y": 178.0
+          },
+          {
+            "x": 989.0,
+            "y": 177.0
+          },
+          {
+            "x": 992.0,
+            "y": 222.0
+          },
+          {
+            "x": 962.0,
+            "y": 222.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-21",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 987.0,
+            "y": 180.0
+          },
+          {
+            "x": 1022.0,
+            "y": 181.0
+          },
+          {
+            "x": 1027.0,
+            "y": 219.0
+          },
+          {
+            "x": 993.0,
+            "y": 218.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-22",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1022.0,
+            "y": 178.0
+          },
+          {
+            "x": 1057.0,
+            "y": 175.0
+          },
+          {
+            "x": 1068.0,
+            "y": 220.0
+          },
+          {
+            "x": 1029.0,
+            "y": 220.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-23",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 226.0,
+            "y": 307.0
+          },
+          {
+            "x": 243.0,
+            "y": 267.0
+          },
+          {
+            "x": 280.0,
+            "y": 268.0
+          },
+          {
+            "x": 260.0,
+            "y": 310.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-24",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 259.0,
+            "y": 310.0
+          },
+          {
+            "x": 278.0,
+            "y": 265.0
+          },
+          {
+            "x": 312.0,
+            "y": 270.0
+          },
+          {
+            "x": 296.0,
+            "y": 306.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-25",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 295.0,
+            "y": 304.0
+          },
+          {
+            "x": 312.0,
+            "y": 266.0
+          },
+          {
+            "x": 344.0,
+            "y": 268.0
+          },
+          {
+            "x": 330.0,
+            "y": 312.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-26",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 335.0,
+            "y": 310.0
+          },
+          {
+            "x": 347.0,
+            "y": 268.0
+          },
+          {
+            "x": 386.0,
+            "y": 270.0
+          },
+          {
+            "x": 371.0,
+            "y": 310.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-27",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 377.0,
+            "y": 306.0
+          },
+          {
+            "x": 387.0,
+            "y": 268.0
+          },
+          {
+            "x": 424.0,
+            "y": 270.0
+          },
+          {
+            "x": 406.0,
+            "y": 312.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-28",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 426.0,
+            "y": 305.0
+          },
+          {
+            "x": 431.0,
+            "y": 269.0
+          },
+          {
+            "x": 471.0,
+            "y": 270.0
+          },
+          {
+            "x": 460.0,
+            "y": 310.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-29",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 458.0,
+            "y": 308.0
+          },
+          {
+            "x": 471.0,
+            "y": 267.0
+          },
+          {
+            "x": 503.0,
+            "y": 269.0
+          },
+          {
+            "x": 498.0,
+            "y": 311.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-30",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 503.0,
+            "y": 305.0
+          },
+          {
+            "x": 510.0,
+            "y": 264.0
+          },
+          {
+            "x": 546.0,
+            "y": 264.0
+          },
+          {
+            "x": 537.0,
+            "y": 306.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-31",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 537.0,
+            "y": 307.0
+          },
+          {
+            "x": 542.0,
+            "y": 266.0
+          },
+          {
+            "x": 580.0,
+            "y": 269.0
+          },
+          {
+            "x": 573.0,
+            "y": 304.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-32",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 573.0,
+            "y": 305.0
+          },
+          {
+            "x": 578.0,
+            "y": 266.0
+          },
+          {
+            "x": 618.0,
+            "y": 263.0
+          },
+          {
+            "x": 611.0,
+            "y": 308.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-33",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 614.0,
+            "y": 306.0
+          },
+          {
+            "x": 619.0,
+            "y": 263.0
+          },
+          {
+            "x": 655.0,
+            "y": 263.0
+          },
+          {
+            "x": 650.0,
+            "y": 307.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-34",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 648.0,
+            "y": 307.0
+          },
+          {
+            "x": 653.0,
+            "y": 266.0
+          },
+          {
+            "x": 688.0,
+            "y": 264.0
+          },
+          {
+            "x": 687.0,
+            "y": 307.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-35",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 689.0,
+            "y": 309.0
+          },
+          {
+            "x": 692.0,
+            "y": 260.0
+          },
+          {
+            "x": 726.0,
+            "y": 262.0
+          },
+          {
+            "x": 727.0,
+            "y": 307.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-36",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 728.0,
+            "y": 305.0
+          },
+          {
+            "x": 731.0,
+            "y": 265.0
+          },
+          {
+            "x": 766.0,
+            "y": 264.0
+          },
+          {
+            "x": 765.0,
+            "y": 307.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-37",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 763.0,
+            "y": 305.0
+          },
+          {
+            "x": 766.0,
+            "y": 261.0
+          },
+          {
+            "x": 807.0,
+            "y": 260.0
+          },
+          {
+            "x": 804.0,
+            "y": 306.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-38",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 809.0,
+            "y": 306.0
+          },
+          {
+            "x": 809.0,
+            "y": 261.0
+          },
+          {
+            "x": 846.0,
+            "y": 254.0
+          },
+          {
+            "x": 848.0,
+            "y": 303.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-39",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 849.0,
+            "y": 305.0
+          },
+          {
+            "x": 850.0,
+            "y": 257.0
+          },
+          {
+            "x": 885.0,
+            "y": 257.0
+          },
+          {
+            "x": 889.0,
+            "y": 310.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-40",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 888.0,
+            "y": 307.0
+          },
+          {
+            "x": 885.0,
+            "y": 258.0
+          },
+          {
+            "x": 925.0,
+            "y": 254.0
+          },
+          {
+            "x": 931.0,
+            "y": 306.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-41",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 932.0,
+            "y": 307.0
+          },
+          {
+            "x": 928.0,
+            "y": 261.0
+          },
+          {
+            "x": 960.0,
+            "y": 257.0
+          },
+          {
+            "x": 969.0,
+            "y": 305.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-42",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 971.0,
+            "y": 309.0
+          },
+          {
+            "x": 966.0,
+            "y": 261.0
+          },
+          {
+            "x": 1001.0,
+            "y": 255.0
+          },
+          {
+            "x": 1014.0,
+            "y": 303.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-43",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1017.0,
+            "y": 307.0
+          },
+          {
+            "x": 1011.0,
+            "y": 258.0
+          },
+          {
+            "x": 1042.0,
+            "y": 256.0
+          },
+          {
+            "x": 1054.0,
+            "y": 304.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-44",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1055.0,
+            "y": 303.0
+          },
+          {
+            "x": 1051.0,
+            "y": 259.0
+          },
+          {
+            "x": 1083.0,
+            "y": 258.0
+          },
+          {
+            "x": 1098.0,
+            "y": 306.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-45",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 202.0,
+            "y": 361.0
+          },
+          {
+            "x": 218.0,
+            "y": 304.0
+          },
+          {
+            "x": 249.0,
+            "y": 309.0
+          },
+          {
+            "x": 240.0,
+            "y": 359.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-46",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 234.0,
+            "y": 362.0
+          },
+          {
+            "x": 253.0,
+            "y": 305.0
+          },
+          {
+            "x": 291.0,
+            "y": 305.0
+          },
+          {
+            "x": 275.0,
+            "y": 363.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-47",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 272.0,
+            "y": 360.0
+          },
+          {
+            "x": 285.0,
+            "y": 301.0
+          },
+          {
+            "x": 323.0,
+            "y": 302.0
+          },
+          {
+            "x": 304.0,
+            "y": 361.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-48",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 307.0,
+            "y": 365.0
+          },
+          {
+            "x": 322.0,
+            "y": 308.0
+          },
+          {
+            "x": 359.0,
+            "y": 308.0
+          },
+          {
+            "x": 346.0,
+            "y": 364.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-49",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 349.0,
+            "y": 364.0
+          },
+          {
+            "x": 359.0,
+            "y": 306.0
+          },
+          {
+            "x": 396.0,
+            "y": 306.0
+          },
+          {
+            "x": 383.0,
+            "y": 362.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-50",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 410.0,
+            "y": 365.0
+          },
+          {
+            "x": 418.0,
+            "y": 307.0
+          },
+          {
+            "x": 449.0,
+            "y": 308.0
+          },
+          {
+            "x": 442.0,
+            "y": 368.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-51",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 443.0,
+            "y": 366.0
+          },
+          {
+            "x": 456.0,
+            "y": 306.0
+          },
+          {
+            "x": 497.0,
+            "y": 309.0
+          },
+          {
+            "x": 482.0,
+            "y": 363.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-52",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 481.0,
+            "y": 364.0
+          },
+          {
+            "x": 495.0,
+            "y": 310.0
+          },
+          {
+            "x": 529.0,
+            "y": 309.0
+          },
+          {
+            "x": 518.0,
+            "y": 365.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-53",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 535.0,
+            "y": 304.0
+          },
+          {
+            "x": 571.0,
+            "y": 308.0
+          },
+          {
+            "x": 563.0,
+            "y": 362.0
+          },
+          {
+            "x": 523.0,
+            "y": 364.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-54",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 565.0,
+            "y": 364.0
+          },
+          {
+            "x": 573.0,
+            "y": 310.0
+          },
+          {
+            "x": 604.0,
+            "y": 311.0
+          },
+          {
+            "x": 604.0,
+            "y": 363.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-55",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 606.0,
+            "y": 362.0
+          },
+          {
+            "x": 612.0,
+            "y": 310.0
+          },
+          {
+            "x": 648.0,
+            "y": 312.0
+          },
+          {
+            "x": 644.0,
+            "y": 364.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-56",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 643.0,
+            "y": 363.0
+          },
+          {
+            "x": 650.0,
+            "y": 315.0
+          },
+          {
+            "x": 685.0,
+            "y": 312.0
+          },
+          {
+            "x": 685.0,
+            "y": 361.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-57",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 690.0,
+            "y": 361.0
+          },
+          {
+            "x": 691.0,
+            "y": 312.0
+          },
+          {
+            "x": 724.0,
+            "y": 310.0
+          },
+          {
+            "x": 721.0,
+            "y": 361.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-58",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 725.0,
+            "y": 359.0
+          },
+          {
+            "x": 728.0,
+            "y": 311.0
+          },
+          {
+            "x": 766.0,
+            "y": 315.0
+          },
+          {
+            "x": 764.0,
+            "y": 362.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-59",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 768.0,
+            "y": 362.0
+          },
+          {
+            "x": 767.0,
+            "y": 313.0
+          },
+          {
+            "x": 804.0,
+            "y": 310.0
+          },
+          {
+            "x": 802.0,
+            "y": 360.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-60",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 808.0,
+            "y": 358.0
+          },
+          {
+            "x": 810.0,
+            "y": 308.0
+          },
+          {
+            "x": 845.0,
+            "y": 310.0
+          },
+          {
+            "x": 848.0,
+            "y": 360.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-61",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 854.0,
+            "y": 362.0
+          },
+          {
+            "x": 851.0,
+            "y": 311.0
+          },
+          {
+            "x": 888.0,
+            "y": 312.0
+          },
+          {
+            "x": 891.0,
+            "y": 356.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-62",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 895.0,
+            "y": 359.0
+          },
+          {
+            "x": 888.0,
+            "y": 314.0
+          },
+          {
+            "x": 929.0,
+            "y": 311.0
+          },
+          {
+            "x": 934.0,
+            "y": 356.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-63",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 937.0,
+            "y": 362.0
+          },
+          {
+            "x": 934.0,
+            "y": 314.0
+          },
+          {
+            "x": 971.0,
+            "y": 309.0
+          },
+          {
+            "x": 976.0,
+            "y": 356.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-64",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 980.0,
+            "y": 360.0
+          },
+          {
+            "x": 972.0,
+            "y": 309.0
+          },
+          {
+            "x": 1015.0,
+            "y": 307.0
+          },
+          {
+            "x": 1022.0,
+            "y": 358.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-65",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1023.0,
+            "y": 360.0
+          },
+          {
+            "x": 1017.0,
+            "y": 312.0
+          },
+          {
+            "x": 1056.0,
+            "y": 311.0
+          },
+          {
+            "x": 1062.0,
+            "y": 357.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-66",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1067.0,
+            "y": 358.0
+          },
+          {
+            "x": 1059.0,
+            "y": 312.0
+          },
+          {
+            "x": 1099.0,
+            "y": 304.0
+          },
+          {
+            "x": 1113.0,
+            "y": 358.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-67",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 127.0,
+            "y": 470.0
+          },
+          {
+            "x": 150.0,
+            "y": 413.0
+          },
+          {
+            "x": 185.0,
+            "y": 416.0
+          },
+          {
+            "x": 167.0,
+            "y": 473.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-68",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 165.0,
+            "y": 473.0
+          },
+          {
+            "x": 184.0,
+            "y": 417.0
+          },
+          {
+            "x": 223.0,
+            "y": 417.0
+          },
+          {
+            "x": 211.0,
+            "y": 469.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-69",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 211.0,
+            "y": 474.0
+          },
+          {
+            "x": 222.0,
+            "y": 418.0
+          },
+          {
+            "x": 268.0,
+            "y": 417.0
+          },
+          {
+            "x": 253.0,
+            "y": 473.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-70",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 254.0,
+            "y": 472.0
+          },
+          {
+            "x": 266.0,
+            "y": 416.0
+          },
+          {
+            "x": 307.0,
+            "y": 416.0
+          },
+          {
+            "x": 295.0,
+            "y": 470.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-71",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 295.0,
+            "y": 474.0
+          },
+          {
+            "x": 306.0,
+            "y": 424.0
+          },
+          {
+            "x": 349.0,
+            "y": 421.0
+          },
+          {
+            "x": 327.0,
+            "y": 475.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-72",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 362.0,
+            "y": 471.0
+          },
+          {
+            "x": 371.0,
+            "y": 420.0
+          },
+          {
+            "x": 412.0,
+            "y": 420.0
+          },
+          {
+            "x": 400.0,
+            "y": 471.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-73",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 405.0,
+            "y": 472.0
+          },
+          {
+            "x": 408.0,
+            "y": 420.0
+          },
+          {
+            "x": 457.0,
+            "y": 416.0
+          },
+          {
+            "x": 447.0,
+            "y": 471.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-74",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 446.0,
+            "y": 471.0
+          },
+          {
+            "x": 458.0,
+            "y": 416.0
+          },
+          {
+            "x": 508.0,
+            "y": 418.0
+          },
+          {
+            "x": 490.0,
+            "y": 477.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-75",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 492.0,
+            "y": 472.0
+          },
+          {
+            "x": 509.0,
+            "y": 418.0
+          },
+          {
+            "x": 545.0,
+            "y": 418.0
+          },
+          {
+            "x": 535.0,
+            "y": 475.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-76",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 535.0,
+            "y": 478.0
+          },
+          {
+            "x": 542.0,
+            "y": 420.0
+          },
+          {
+            "x": 588.0,
+            "y": 420.0
+          },
+          {
+            "x": 578.0,
+            "y": 472.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-77",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 580.0,
+            "y": 477.0
+          },
+          {
+            "x": 584.0,
+            "y": 422.0
+          },
+          {
+            "x": 626.0,
+            "y": 419.0
+          },
+          {
+            "x": 625.0,
+            "y": 476.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-78",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 625.0,
+            "y": 481.0
+          },
+          {
+            "x": 631.0,
+            "y": 425.0
+          },
+          {
+            "x": 672.0,
+            "y": 418.0
+          },
+          {
+            "x": 667.0,
+            "y": 471.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-79",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 669.0,
+            "y": 475.0
+          },
+          {
+            "x": 674.0,
+            "y": 419.0
+          },
+          {
+            "x": 717.0,
+            "y": 421.0
+          },
+          {
+            "x": 716.0,
+            "y": 470.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-80",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 721.0,
+            "y": 479.0
+          },
+          {
+            "x": 718.0,
+            "y": 418.0
+          },
+          {
+            "x": 761.0,
+            "y": 417.0
+          },
+          {
+            "x": 764.0,
+            "y": 472.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-81",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 764.0,
+            "y": 475.0
+          },
+          {
+            "x": 763.0,
+            "y": 422.0
+          },
+          {
+            "x": 809.0,
+            "y": 417.0
+          },
+          {
+            "x": 809.0,
+            "y": 476.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-82",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 811.0,
+            "y": 477.0
+          },
+          {
+            "x": 811.0,
+            "y": 423.0
+          },
+          {
+            "x": 853.0,
+            "y": 421.0
+          },
+          {
+            "x": 858.0,
+            "y": 480.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-83",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 863.0,
+            "y": 482.0
+          },
+          {
+            "x": 856.0,
+            "y": 423.0
+          },
+          {
+            "x": 899.0,
+            "y": 422.0
+          },
+          {
+            "x": 909.0,
+            "y": 480.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-84",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 909.0,
+            "y": 480.0
+          },
+          {
+            "x": 903.0,
+            "y": 425.0
+          },
+          {
+            "x": 946.0,
+            "y": 421.0
+          },
+          {
+            "x": 957.0,
+            "y": 479.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-85",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 956.0,
+            "y": 476.0
+          },
+          {
+            "x": 952.0,
+            "y": 423.0
+          },
+          {
+            "x": 990.0,
+            "y": 418.0
+          },
+          {
+            "x": 1004.0,
+            "y": 482.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-86",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1009.0,
+            "y": 485.0
+          },
+          {
+            "x": 997.0,
+            "y": 420.0
+          },
+          {
+            "x": 1037.0,
+            "y": 419.0
+          },
+          {
+            "x": 1054.0,
+            "y": 480.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-87",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1056.0,
+            "y": 476.0
+          },
+          {
+            "x": 1045.0,
+            "y": 422.0
+          },
+          {
+            "x": 1080.0,
+            "y": 417.0
+          },
+          {
+            "x": 1098.0,
+            "y": 481.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-88",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 1102.0,
+            "y": 475.0
+          },
+          {
+            "x": 1089.0,
+            "y": 426.0
+          },
+          {
+            "x": 1128.0,
+            "y": 416.0
+          },
+          {
+            "x": 1151.0,
+            "y": 479.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-89",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 42.0,
+            "y": 555.0
+          },
+          {
+            "x": 71.0,
+            "y": 501.0
+          },
+          {
+            "x": 110.0,
+            "y": 506.0
+          },
+          {
+            "x": 83.0,
+            "y": 555.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-90",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 87.0,
+            "y": 558.0
+          },
+          {
+            "x": 109.0,
+            "y": 500.0
+          },
+          {
+            "x": 158.0,
+            "y": 502.0
+          },
+          {
+            "x": 141.0,
+            "y": 561.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-91",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 141.0,
+            "y": 559.0
+          },
+          {
+            "x": 162.0,
+            "y": 501.0
+          },
+          {
+            "x": 211.0,
+            "y": 501.0
+          },
+          {
+            "x": 192.0,
+            "y": 563.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-92",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 188.0,
+            "y": 564.0
+          },
+          {
+            "x": 207.0,
+            "y": 500.0
+          },
+          {
+            "x": 264.0,
+            "y": 501.0
+          },
+          {
+            "x": 242.0,
+            "y": 558.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-93",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 246.0,
+            "y": 555.0
+          },
+          {
+            "x": 260.0,
+            "y": 497.0
+          },
+          {
+            "x": 315.0,
+            "y": 501.0
+          },
+          {
+            "x": 298.0,
+            "y": 564.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-94",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 295.0,
+            "y": 560.0
+          },
+          {
+            "x": 311.0,
+            "y": 503.0
+          },
+          {
+            "x": 363.0,
+            "y": 499.0
+          },
+          {
+            "x": 352.0,
+            "y": 562.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-95",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 351.0,
+            "y": 558.0
+          },
+          {
+            "x": 362.0,
+            "y": 503.0
+          },
+          {
+            "x": 418.0,
+            "y": 501.0
+          },
+          {
+            "x": 406.0,
+            "y": 558.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-96",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 408.0,
+            "y": 558.0
+          },
+          {
+            "x": 419.0,
+            "y": 509.0
+          },
+          {
+            "x": 475.0,
+            "y": 504.0
+          },
+          {
+            "x": 460.0,
+            "y": 561.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-97",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 461.0,
+            "y": 567.0
+          },
+          {
+            "x": 473.0,
+            "y": 510.0
+          },
+          {
+            "x": 527.0,
+            "y": 507.0
+          },
+          {
+            "x": 517.0,
+            "y": 563.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-98",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 518.0,
+            "y": 563.0
+          },
+          {
+            "x": 526.0,
+            "y": 504.0
+          },
+          {
+            "x": 581.0,
+            "y": 506.0
+          },
+          {
+            "x": 574.0,
+            "y": 561.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-99",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 576.0,
+            "y": 566.0
+          },
+          {
+            "x": 581.0,
+            "y": 505.0
+          },
+          {
+            "x": 629.0,
+            "y": 506.0
+          },
+          {
+            "x": 624.0,
+            "y": 567.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    },
+    {
+      "id": "PUCPR-100",
+      "site_id": "pklot-pucpr",
+      "zone_id": "pucpr-sunny",
+      "polygon": {
+        "points": [
+          {
+            "x": 624.0,
+            "y": 569.0
+          },
+          {
+            "x": 629.0,
+            "y": 509.0
+          },
+          {
+            "x": 683.0,
+            "y": 507.0
+          },
+          {
+            "x": 679.0,
+            "y": 570.0
+          }
+        ]
+      },
+      "slot_type": "standard",
+      "layout_version": "pklot-pucpr-layout-v1",
+      "active": true
+    }
+  ],
+  "labels": {
+    "PUCPR-1": "occupied",
+    "PUCPR-2": "free",
+    "PUCPR-3": "occupied",
+    "PUCPR-4": "free",
+    "PUCPR-5": "occupied",
+    "PUCPR-6": "occupied",
+    "PUCPR-7": "free",
+    "PUCPR-8": "free",
+    "PUCPR-9": "free",
+    "PUCPR-10": "free",
+    "PUCPR-11": "free",
+    "PUCPR-12": "occupied",
+    "PUCPR-13": "occupied",
+    "PUCPR-14": "free",
+    "PUCPR-15": "free",
+    "PUCPR-16": "free",
+    "PUCPR-17": "occupied",
+    "PUCPR-18": "occupied",
+    "PUCPR-19": "occupied",
+    "PUCPR-20": "free",
+    "PUCPR-21": "occupied",
+    "PUCPR-22": "free",
+    "PUCPR-23": "free",
+    "PUCPR-24": "free",
+    "PUCPR-25": "occupied",
+    "PUCPR-26": "free",
+    "PUCPR-27": "occupied",
+    "PUCPR-28": "free",
+    "PUCPR-29": "occupied",
+    "PUCPR-30": "occupied",
+    "PUCPR-31": "free",
+    "PUCPR-32": "occupied",
+    "PUCPR-33": "free",
+    "PUCPR-34": "free",
+    "PUCPR-35": "occupied",
+    "PUCPR-36": "free",
+    "PUCPR-37": "occupied",
+    "PUCPR-38": "free",
+    "PUCPR-39": "free",
+    "PUCPR-40": "free",
+    "PUCPR-41": "occupied",
+    "PUCPR-42": "occupied",
+    "PUCPR-43": "occupied",
+    "PUCPR-44": "free",
+    "PUCPR-45": "occupied",
+    "PUCPR-46": "occupied",
+    "PUCPR-47": "occupied",
+    "PUCPR-48": "occupied",
+    "PUCPR-49": "occupied",
+    "PUCPR-50": "occupied",
+    "PUCPR-51": "occupied",
+    "PUCPR-52": "occupied",
+    "PUCPR-53": "occupied",
+    "PUCPR-54": "occupied",
+    "PUCPR-55": "occupied",
+    "PUCPR-56": "occupied",
+    "PUCPR-57": "occupied",
+    "PUCPR-58": "occupied",
+    "PUCPR-59": "occupied",
+    "PUCPR-60": "occupied",
+    "PUCPR-61": "occupied",
+    "PUCPR-62": "occupied",
+    "PUCPR-63": "occupied",
+    "PUCPR-64": "occupied",
+    "PUCPR-65": "occupied",
+    "PUCPR-66": "occupied",
+    "PUCPR-67": "unknown",
+    "PUCPR-68": "occupied",
+    "PUCPR-69": "occupied",
+    "PUCPR-70": "occupied",
+    "PUCPR-71": "occupied",
+    "PUCPR-72": "occupied",
+    "PUCPR-73": "occupied",
+    "PUCPR-74": "occupied",
+    "PUCPR-75": "occupied",
+    "PUCPR-76": "occupied",
+    "PUCPR-77": "occupied",
+    "PUCPR-78": "occupied",
+    "PUCPR-79": "occupied",
+    "PUCPR-80": "occupied",
+    "PUCPR-81": "occupied",
+    "PUCPR-82": "free",
+    "PUCPR-83": "occupied",
+    "PUCPR-84": "occupied",
+    "PUCPR-85": "occupied",
+    "PUCPR-86": "occupied",
+    "PUCPR-87": "occupied",
+    "PUCPR-88": "occupied",
+    "PUCPR-89": "occupied",
+    "PUCPR-90": "free",
+    "PUCPR-91": "occupied",
+    "PUCPR-92": "occupied",
+    "PUCPR-93": "occupied",
+    "PUCPR-94": "free",
+    "PUCPR-95": "free",
+    "PUCPR-96": "free",
+    "PUCPR-97": "free",
+    "PUCPR-98": "free",
+    "PUCPR-99": "free",
+    "PUCPR-100": "occupied"
+  }
+}
