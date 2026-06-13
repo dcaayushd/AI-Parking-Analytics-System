@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from math import isfinite
 
 
 class SlotState(str, Enum):
@@ -42,19 +43,42 @@ class OccupancyEngine:
         strong_exit_threshold: float = 0.15,
         unknown_quality_threshold: float = 0.35,
     ) -> None:
+        if not 0 <= exit_threshold < enter_threshold <= 1:
+            raise ValueError("Occupancy thresholds must satisfy 0 <= exit < enter <= 1")
         self.enter_threshold = enter_threshold
         self.exit_threshold = exit_threshold
         self.smoothing_alpha = min(max(smoothing_alpha, 0.0), 1.0)
         self.transition_frames = max(1, transition_frames)
-        self.strong_enter_threshold = strong_enter_threshold
-        self.strong_exit_threshold = strong_exit_threshold
+        self.strong_enter_threshold = max(strong_enter_threshold, enter_threshold)
+        self.strong_exit_threshold = min(strong_exit_threshold, exit_threshold)
         self.unknown_quality_threshold = unknown_quality_threshold
         self._states: dict[str, SlotStateRecord] = {}
+
+    def reset(self, slot_id: str) -> None:
+        self._states.pop(slot_id, None)
 
     def update(self, observation: SlotObservation) -> SlotStateRecord:
         previous = self._states.get(observation.slot_id)
         score = min(max(observation.occupancy_score, 0.0), 1.0)
         quality = min(max(observation.quality_score, 0.0), 1.0)
+        if (
+            not isfinite(observation.occupancy_score)
+            or not isfinite(observation.quality_score)
+            or quality < self.unknown_quality_threshold
+        ):
+            # A blind camera provides no votes toward either transition. Discard
+            # the smoothing history as well, so recovery starts with clean evidence.
+            record = SlotStateRecord(
+                slot_id=observation.slot_id,
+                state=SlotState.unknown,
+                updated_at=observation.observed_at,
+                confidence=0.0,
+                smoothed_score=0.5,
+                unknown_streak=1 + (previous.unknown_streak if previous else 0),
+            )
+            self._states[observation.slot_id] = record
+            return record
+
         smoothed_score = self._smoothed_score(previous, score)
 
         occupied_signal = score >= self.enter_threshold
@@ -64,26 +88,29 @@ class OccupancyEngine:
             occupied_signal,
         )
         free_streak = self._streak(previous.free_streak if previous is not None else 0, free_signal)
-        unknown_streak = self._streak(
-            previous.unknown_streak if previous is not None else 0,
-            quality < self.unknown_quality_threshold,
-        )
-
-        if quality < self.unknown_quality_threshold:
-            state = SlotState.unknown
-        elif previous is None:
+        if previous is None:
             state = self._state_from_score(score)
-        elif previous.state in {SlotState.free, SlotState.maybe_free, SlotState.unknown}:
-            state = self._entering_state(score, smoothed_score, occupied_streak)
-        else:
-            if score <= self.strong_exit_threshold:
-                state = SlotState.free
-            elif free_streak >= self.transition_frames:
-                state = SlotState.free
-            elif score >= self.enter_threshold or smoothed_score >= self.enter_threshold:
+        elif occupied_signal:
+            if (
+                previous.state == SlotState.occupied
+                or score >= self.strong_enter_threshold
+                or occupied_streak >= self.transition_frames
+            ):
                 state = SlotState.occupied
             else:
+                state = SlotState.maybe_free
+        elif free_signal:
+            if (
+                previous.state == SlotState.free
+                or score <= self.strong_exit_threshold
+                or free_streak >= self.transition_frames
+            ):
+                state = SlotState.free
+            else:
                 state = SlotState.maybe_occupied
+        else:
+            # Smoothing can express a leaning, never override ambiguous current evidence.
+            state = SlotState.maybe_occupied if smoothed_score >= 0.5 else SlotState.maybe_free
 
         record = SlotStateRecord(
             slot_id=observation.slot_id,
@@ -93,7 +120,6 @@ class OccupancyEngine:
             smoothed_score=smoothed_score,
             occupied_streak=occupied_streak,
             free_streak=free_streak,
-            unknown_streak=unknown_streak,
         )
         self._states[observation.slot_id] = record
         return record
@@ -105,22 +131,8 @@ class OccupancyEngine:
             return SlotState.free
         return SlotState.maybe_free
 
-    def _entering_state(
-        self,
-        score: float,
-        smoothed_score: float,
-        occupied_streak: int,
-    ) -> SlotState:
-        if score >= self.strong_enter_threshold:
-            return SlotState.occupied
-        if occupied_streak >= self.transition_frames:
-            return SlotState.occupied
-        if score <= self.exit_threshold and smoothed_score <= self.exit_threshold:
-            return SlotState.free
-        return SlotState.maybe_free
-
     def _smoothed_score(self, previous: SlotStateRecord | None, score: float) -> float:
-        if previous is None:
+        if previous is None or previous.state == SlotState.unknown:
             return score
         return self.smoothing_alpha * score + (1.0 - self.smoothing_alpha) * previous.smoothed_score
 

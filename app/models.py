@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 
 class OccupancyState(str, Enum):
@@ -25,8 +25,8 @@ class HealthResponse(BaseModel):
 
 
 class Point(BaseModel):
-    x: float
-    y: float
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
 
 
 class Polygon(BaseModel):
@@ -70,6 +70,7 @@ class CameraHealth(BaseModel):
 
 class ParkingSlot(BaseModel):
     id: str
+    camera_id: str | None = None
     site_id: str
     zone_id: str
     polygon: Polygon
@@ -101,6 +102,7 @@ class TopDownLotView(BaseModel):
 
 class ParkingSlotCreate(BaseModel):
     id: str
+    camera_id: str | None = None
     site_id: str
     zone_id: str
     polygon: Polygon
@@ -185,6 +187,10 @@ class HeatmapResponse(BaseModel):
 
 class IllegalParkingEvent(BaseModel):
     id: str
+    trace_id: str
+    model_version: str
+    config_version: str
+    evidence_uri: str
     camera_id: str
     class_name: str
     confidence: float = Field(ge=0.0, le=1.0)
@@ -209,6 +215,7 @@ class OccupancyPrediction(BaseModel):
 
 class SlotOccupancy(BaseModel):
     slot_id: str
+    is_reference: bool = False
     state: OccupancyState
     confidence: float = Field(ge=0.0, le=1.0)
     camera_id: str
@@ -219,6 +226,11 @@ class SlotOccupancy(BaseModel):
     observed_at: datetime
 
 
+FusionSource = Literal[
+    "edge_only", "ai_occupied", "ai_suppressed", "ai_marginal", "slot_classifier", "pklot_label"
+]
+
+
 class SlotObservationInput(BaseModel):
     slot_id: str
     occupancy_score: float = Field(ge=0.0, le=1.0)
@@ -226,9 +238,9 @@ class SlotObservationInput(BaseModel):
     edge_score: float | None = Field(default=None, ge=0.0, le=1.0)
     detection_overlap: float | None = Field(default=None, ge=0.0, le=1.0)
     detection_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
-    fusion_source: Literal["edge_only", "ai_occupied", "ai_suppressed", "ai_marginal"] | None = None
+    fusion_source: FusionSource | None = None
     evidence_uri: str | None = None
-    observed_at: datetime | None = None
+    observed_at: AwareDatetime | None = None
 
 
 class ObservationBatchRequest(BaseModel):
@@ -237,17 +249,25 @@ class ObservationBatchRequest(BaseModel):
     model_version: str | None = None
     layout_version: str | None = None
     observations: list[SlotObservationInput] = Field(min_length=1)
+    blur_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    brightness_score: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class ParkingEvent(BaseModel):
     id: str
+    camera_id: str
+    frame_id: str | None
+    model_version: str
+    layout_version: str
+    config_version: str
+    evidence: SlotObservationInput
     slot_id: str
     event_type: Literal["arrival", "departure", "dwell_update", "violation", "unknown"]
     previous_state: OccupancyState
     next_state: OccupancyState
     confidence: float = Field(ge=0.0, le=1.0)
     trace_id: str
-    evidence_uri: str | None = None
+    evidence_uri: str
     occurred_at: datetime
 
 

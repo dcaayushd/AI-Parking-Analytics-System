@@ -3,9 +3,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
+
+from app.ai_models.yolov8 import YOLOv8VehicleDetector
 
 from app.config import settings
-from app.models import BoundingBox, OccupancyState, VehicleDetection
+from app.models import BoundingBox, OccupancyState, ParkingSlot, VehicleDetection
 from app.repository import ParkingRepository
 from app.services.parking import ParkingService
 from app.services.vision_pipeline import VisionPipeline
@@ -17,9 +20,10 @@ from app.vision.pklot import (
 )
 
 
-class FakeUnderCoveringDetector:
-    load_error = None
-    model_version = "fake-under-covering-detector"
+class FakeUnderCoveringDetector(YOLOv8VehicleDetector):
+    @property
+    def model_version(self) -> str:
+        return "fake-under-covering-detector"
 
     def detect_image(self, image_path: Path) -> tuple[np.ndarray, list[VehicleDetection]]:
         frame = cv2.imread(str(image_path))
@@ -59,7 +63,7 @@ def write_pklot_xml(path: Path) -> None:
     )
 
 
-def slot_center(slot) -> tuple[float, float]:
+def slot_center(slot: ParkingSlot) -> tuple[float, float]:
     points = slot.polygon.points
     return (
         sum(point.x for point in points) / len(points),
@@ -102,7 +106,11 @@ def test_layout_from_pklot_xml_includes_camera_slots_and_labels(tmp_path: Path) 
     assert layout["labels"]["UFPR04-2"] == "occupied"
 
 
-def test_repository_bootstraps_pklot_labels(tmp_path: Path) -> None:
+def test_repository_bootstraps_pklot_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "app_env", "local")
+    monkeypatch.setattr(settings, "slot_classifier_path", None)
     xml_path = tmp_path / "PKLot" / "PKLot" / "UFPR04" / "Sunny" / "2013-01-01" / "frame.xml"
     write_pklot_xml(xml_path)
     layout_path = tmp_path / "layout.json"
@@ -142,14 +150,12 @@ def test_repository_augments_pucpr_visible_layout() -> None:
         for slot in augmented_slots
     )
     assert any(
-        slot_center(slot)[0] >= 1150 and slot_center(slot)[1] >= 490
-        for slot in augmented_slots
+        slot_center(slot)[0] >= 1150 and slot_center(slot)[1] >= 490 for slot in augmented_slots
     )
     assert any(max(point.x for point in slot.polygon.points) < 240 for slot in augmented_slots)
     assert all(slot.layout_version.endswith("+visible-v5") for slot in augmented_slots)
     assert not any(
-        slot_center(slot)[1] < 70 and slot_center(slot)[0] > 1095
-        for slot in augmented_slots
+        slot_center(slot)[1] < 70 and slot_center(slot)[0] > 1095 for slot in augmented_slots
     )
     assert not any(
         80 <= slot_center(slot)[1] <= 145 and slot_center(slot)[0] >= 1040
@@ -172,12 +178,12 @@ def test_repository_augments_pucpr_visible_layout() -> None:
         for slot in augmented_slots
     )
     assert all(slot.id in repository.occupancy for slot in augmented_slots)
-    assert {
-        repository.occupancy[slot.id].state for slot in augmented_slots
-    } == {OccupancyState.unknown}
+    assert {repository.occupancy[slot.id].state for slot in augmented_slots} == {
+        OccupancyState.unknown
+    }
 
 
-def test_vision_pipeline_uses_pklot_xml_labels_over_undercovered_detector(
+def test_vision_pipeline_only_replays_pklot_labels_when_requested(
     tmp_path: Path,
 ) -> None:
     xml_path = tmp_path / "PKLot" / "PKLot" / "UFPR04" / "Sunny" / "2013-01-01" / "frame.xml"
@@ -195,7 +201,14 @@ def test_vision_pipeline_uses_pklot_xml_labels_over_undercovered_detector(
         detector=FakeUnderCoveringDetector(),
     )
 
-    response = pipeline.analyze_image(image_path, camera_id="pklot-ufpr04-camera")
+    inferred = pipeline.analyze_image(image_path, camera_id="pklot-ufpr04-camera")
+    assert all(state.state == OccupancyState.unknown for state in inferred.slot_states)
+    assert all(state.trace_id == inferred.trace_id for state in inferred.slot_states)
+    assert all("pklot-xml" not in state.model_version for state in inferred.slot_states)
+
+    response = pipeline.analyze_image(
+        image_path, camera_id="pklot-ufpr04-camera", replay_pklot=True
+    )
     states = {state.slot_id: state.state for state in response.slot_states}
 
     assert states == {
@@ -205,11 +218,11 @@ def test_vision_pipeline_uses_pklot_xml_labels_over_undercovered_detector(
     assert all(state.model_version == "pklot-xml:frame.xml" for state in response.slot_states)
 
 
-def test_pklot_xml_analysis_keeps_augmented_visible_slots() -> None:
-    image_path = Path(
-        "data/external/kaggle/blanderbuss-parking-lot-dataset/PKLot/PKLot/"
-        "PUCPR/Sunny/2012-09-11/2012-09-11_15_27_08.jpg"
-    )
+def test_pklot_xml_analysis_keeps_augmented_visible_slots(tmp_path: Path) -> None:
+    # Reproduce the sample layout without downloading the original dataset.
+    image_path = tmp_path / "PUCPR" / "Sunny" / "2012-09-11" / "frame.jpg"
+    write_pklot_xml(image_path.with_suffix(".xml"))
+    assert cv2.imwrite(str(image_path), np.full((720, 1280, 3), 128, dtype=np.uint8))
     repository = ParkingRepository()
     repository.load_layout_file(Path("data/index_config/pklot-sample-layout.json"))
     pipeline = VisionPipeline(
@@ -218,7 +231,7 @@ def test_pklot_xml_analysis_keeps_augmented_visible_slots() -> None:
         detector=FakeUnderCoveringDetector(),
     )
 
-    response = pipeline.analyze_image(image_path, camera_id="pklot-pucpr-camera")
+    response = pipeline.analyze_image(image_path, camera_id="pklot-pucpr-camera", replay_pklot=True)
     state_ids = {state.slot_id for state in response.slot_states}
 
     assert len(response.slot_states) > 100
@@ -228,38 +241,27 @@ def test_pklot_xml_analysis_keeps_augmented_visible_slots() -> None:
     assert "visible-layout-vision-v5" in response.slot_states[0].model_version
 
 
-def test_vision_pipeline_resolves_uploaded_pklot_xml_by_original_filename(
-    tmp_path: Path,
-    monkeypatch,
+def test_uploaded_image_never_looks_up_labels_by_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    dataset_root = tmp_path / "dataset"
-    xml_path = dataset_root / "PKLot" / "PKLot" / "UFPR04" / "Sunny" / "2013-01-01" / "frame.xml"
-    dataset_image = xml_path.with_suffix(".jpg")
-    upload_path = tmp_path / "uploads" / "image-random.jpg"
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    xml_path = tmp_path / "PUCPR" / "Sunny" / "2012-09-11" / "frame.xml"
     write_pklot_xml(xml_path)
-    upload_path.parent.mkdir(parents=True, exist_ok=True)
-    image = np.full((120, 140, 3), 180, dtype=np.uint8)
-    assert cv2.imwrite(str(dataset_image), image)
-    assert cv2.imwrite(str(upload_path), image)
-    monkeypatch.setattr(settings, "pklot_dataset_dir", str(dataset_root))
-
-    layout_path = tmp_path / "layout.json"
-    layout_path.write_text(json.dumps(layout_from_pklot_xml(xml_path)) + "\n", encoding="utf-8")
-    repository = ParkingRepository()
-    repository.load_layout_file(layout_path)
-    pipeline = VisionPipeline(
-        repository,
-        ParkingService(repository),
-        detector=FakeUnderCoveringDetector(),
+    monkeypatch.setattr(settings, "pklot_dataset_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    monkeypatch.setattr(settings, "auto_analyze_reference_on_startup", False)
+    app = create_app(seed=True)
+    app.state.context.vision.detector = FakeUnderCoveringDetector()
+    ok, image = cv2.imencode(".jpg", np.full((720, 1280, 3), 180, dtype=np.uint8))
+    assert ok
+    response = TestClient(app).post(
+        "/analysis/image", files={"file": ("frame.jpg", image.tobytes(), "image/jpeg")}
     )
-
-    response = pipeline.analyze_image(
-        upload_path,
-        camera_id="pklot-ufpr04-camera",
-        source_filename="frame.jpg",
-    )
-
-    assert {state.slot_id: state.state for state in response.slot_states} == {
-        "UFPR04-1": OccupancyState.free,
-        "UFPR04-2": OccupancyState.occupied,
-    }
+    assert response.status_code == 200
+    states = response.json()["slot_states"]
+    assert len(states) > 100
+    assert all(state["state"] == "unknown" for state in states)
+    assert all("pklot-xml" not in state["model_version"] for state in states)

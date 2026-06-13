@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from threading import RLock
 from typing import Literal
 from uuid import uuid4
 
@@ -35,6 +36,10 @@ STATE_MAP = {
 }
 
 
+class InvalidObservation(ValueError):
+    """A known camera or slot received inconsistent frame data."""
+
+
 class ParkingService:
     def __init__(
         self,
@@ -42,6 +47,8 @@ class ParkingService:
         occupancy_engine: OccupancyEngine | None = None,
     ) -> None:
         self.repository = repository
+        self._lock = RLock()
+        self._last_confirmed: dict[str, OccupancyState] = {}
         self.occupancy_engine = occupancy_engine or OccupancyEngine(
             enter_threshold=settings.occupancy_enter_threshold,
             exit_threshold=settings.occupancy_exit_threshold,
@@ -49,11 +56,32 @@ class ParkingService:
 
     def create_camera(self, request: CameraCreate) -> Camera:
         camera = Camera(**request.model_dump())
-        return self.repository.upsert_camera(camera)
+        with self._lock:
+            return self.repository.upsert_camera(camera)
 
     def create_slot(self, request: ParkingSlotCreate) -> ParkingSlot:
         slot = ParkingSlot(**request.model_dump())
-        return self.repository.upsert_slot(slot)
+        with self._lock:
+            candidates = [
+                c.id for c in self.repository.cameras.values() if c.site_id == slot.site_id
+            ]
+            if slot.camera_id is not None and slot.camera_id not in candidates:
+                raise ValueError("Slot camera must be registered at this site.")
+            if slot.camera_id is None and len(candidates) > 1:
+                raise ValueError("Choose a camera for this multi-camera site.")
+            previous = self.repository.slots.get(slot.id)
+            saved = self.repository.upsert_slot(slot)
+            if previous is not None and (
+                previous.layout_version != saved.layout_version
+                or previous.camera_id != saved.camera_id
+                or previous.active != saved.active
+                or previous.polygon != saved.polygon
+                or previous.site_id != saved.site_id
+            ):
+                self.repository.occupancy.pop(saved.id, None)
+                self.occupancy_engine.reset(saved.id)
+                self._last_confirmed.pop(saved.id, None)
+            return saved
 
     def list_cameras(self, site_id: str | None = None) -> list[Camera]:
         cameras = list(self.repository.cameras.values())
@@ -67,8 +95,14 @@ class ParkingService:
         zone_id: str | None = None,
         state: OccupancyState | None = None,
         include_inactive: bool = False,
+        camera_id: str | None = None,
     ) -> list[ParkingSlot]:
         slots = list(self.repository.slots.values())
+        if camera_id is not None:
+            camera = self.repository.cameras.get(camera_id)
+            if camera is None:
+                raise ValueError(f"Unknown camera: {camera_id}")
+            slots = [slot for slot in slots if self._belongs_to_camera(slot, camera)]
         if not include_inactive:
             slots = [slot for slot in slots if slot.active]
         if site_id is not None:
@@ -84,12 +118,22 @@ class ParkingService:
             ]
         return sorted(slots, key=lambda slot: slot.id)
 
+    def _belongs_to_camera(self, slot: ParkingSlot, camera: Camera) -> bool:
+        if slot.site_id != camera.site_id:
+            return False
+        if slot.camera_id is not None:
+            return slot.camera_id == camera.id
+        # A legacy slot may have been created before its camera.
+        return sum(c.site_id == slot.site_id for c in self.repository.cameras.values()) == 1
+
     def list_states(self, site_id: str | None = None) -> list[SlotOccupancy]:
         states = list(self.repository.occupancy.values())
         active_slot_ids = {slot.id for slot in self.repository.slots.values() if slot.active}
         states = [state for state in states if state.slot_id in active_slot_ids]
         if site_id is not None:
-            site_slots = {slot.id for slot in self.repository.slots.values() if slot.site_id == site_id}
+            site_slots = {
+                slot.id for slot in self.repository.slots.values() if slot.site_id == site_id
+            }
             states = [state for state in states if state.slot_id in site_slots]
         return sorted(states, key=lambda state: state.slot_id)
 
@@ -121,8 +165,12 @@ class ParkingService:
                     observed_at=state.observed_at,
                 )
             )
-        width = primary_camera.frame_width if primary_camera and primary_camera.frame_width else max_x
-        height = primary_camera.frame_height if primary_camera and primary_camera.frame_height else max_y
+        width = (
+            primary_camera.frame_width if primary_camera and primary_camera.frame_width else max_x
+        )
+        height = (
+            primary_camera.frame_height if primary_camera and primary_camera.frame_height else max_y
+        )
         reference_image_uri = primary_camera.reference_image_uri if primary_camera else None
         return TopDownLotView(
             site_id=site_id,
@@ -132,27 +180,71 @@ class ParkingService:
             slots=views,
         )
 
-    def process_observations(self, request: ObservationBatchRequest) -> ObservationBatchResponse:
-        if request.camera_id not in self.repository.cameras:
+    def process_observations(
+        self,
+        request: ObservationBatchRequest,
+        *,
+        trace_id: str | None = None,
+        is_reference: bool = False,
+    ) -> ObservationBatchResponse:
+        # Capture workers and HTTP requests share one state machine. Validate
+        # the whole frame before advancing any counters or saving any events.
+        with self._lock:
+            self._validate_observations(request)
+            return self._apply_observations(
+                request, trace_id or f"trace-{uuid4().hex}", is_reference
+            )
+
+    def _validate_observations(self, request: ObservationBatchRequest) -> None:
+        camera = self.repository.cameras.get(request.camera_id)
+        if camera is None:
             raise ValueError(f"Unknown camera: {request.camera_id}")
-
-        trace_id = f"trace-{uuid4().hex}"
-        model_version = request.model_version or settings.default_model_version
-        states: list[SlotOccupancy] = []
-        events: list[ParkingEvent] = []
-        unknown_count = 0
-        observed_times: list[datetime] = []
-
+        if not camera.enabled:
+            raise InvalidObservation(f"Disabled camera: {camera.id}")
+        seen: set[str] = set()
         for observation in request.observations:
             slot = self.repository.slots.get(observation.slot_id)
             if slot is None:
                 raise ValueError(f"Unknown slot: {observation.slot_id}")
-            if not slot.active:
-                raise ValueError(f"Inactive slot: {observation.slot_id}")
+            if not slot.active or not self._belongs_to_camera(slot, camera):
+                raise InvalidObservation(f"Slot unavailable for this camera: {slot.id}")
+            if slot.id in seen:
+                raise InvalidObservation(f"Duplicate observation in frame: {slot.id}")
+            seen.add(slot.id)
+            if request.layout_version is not None and request.layout_version != slot.layout_version:
+                raise InvalidObservation(f"Layout version mismatch: {slot.id}")
+            previous = self.repository.occupancy.get(slot.id)
+            if (
+                previous
+                and not previous.is_reference
+                and observation.observed_at is not None
+                and observation.observed_at <= previous.observed_at
+            ):
+                raise InvalidObservation(f"Stale observation: {slot.id}")
 
-            observed_at = observation.observed_at or datetime.now(timezone.utc)
-            observed_times.append(observed_at)
+    def _apply_observations(
+        self, request: ObservationBatchRequest, trace_id: str, is_reference: bool
+    ) -> ObservationBatchResponse:
+        model_version = request.model_version or settings.default_model_version
+        states: list[SlotOccupancy] = []
+        events: list[ParkingEvent] = []
+        unknown_count = 0
+        frame_time = datetime.now(timezone.utc)
+
+        for observation in request.observations:
+            slot = self.repository.slots[observation.slot_id]
+            observed_at = observation.observed_at or frame_time
             previous_state = self.repository.occupancy.get(slot.id)
+            # Manual simulator requests can operate on the displayed demo state.
+            # Inference must start independently of any replayed reference labels.
+            if previous_state is not None and (
+                (previous_state.is_reference and observation.fusion_source is not None)
+                or previous_state.camera_id != request.camera_id
+                or previous_state.layout_version != slot.layout_version
+            ):
+                self.occupancy_engine.reset(slot.id)
+                self._last_confirmed.pop(slot.id, None)
+                previous_state = None
             state_record = self.occupancy_engine.update(
                 SlotObservation(
                     slot_id=slot.id,
@@ -171,10 +263,11 @@ class ParkingService:
             )
             state = SlotOccupancy(
                 slot_id=slot.id,
+                is_reference=is_reference,
                 state=next_state,
                 confidence=confidence,
                 camera_id=request.camera_id,
-                layout_version=request.layout_version or slot.layout_version,
+                layout_version=slot.layout_version,
                 model_version=model_version,
                 trace_id=trace_id,
                 evidence_uri=observation.evidence_uri,
@@ -182,13 +275,19 @@ class ParkingService:
             )
             self.repository.save_state(state)
             states.append(state)
+            if is_reference:
+                self.occupancy_engine.reset(slot.id)
+                self._last_confirmed.pop(slot.id, None)
+                continue
 
             event = self._event_for_transition(
                 previous=previous_state,
                 current=state,
-                trace_id=trace_id,
-                evidence_uri=observation.evidence_uri,
+                frame_id=request.frame_id,
+                observation=observation,
             )
+            if next_state != OccupancyState.unknown:
+                self._last_confirmed[slot.id] = next_state
             if event is not None:
                 events.append(self.repository.save_event(event))
 
@@ -196,7 +295,9 @@ class ParkingService:
             camera_id=request.camera_id,
             observations_count=len(request.observations),
             unknown_count=unknown_count,
-            last_frame_at=max(observed_times) if observed_times else None,
+            last_frame_at=max(state.observed_at for state in states),
+            blur_score=request.blur_score,
+            brightness_score=request.brightness_score,
         )
         return ObservationBatchResponse(
             camera_id=request.camera_id,
@@ -206,13 +307,17 @@ class ParkingService:
             trace_id=trace_id,
         )
 
+    def event_snapshot(self) -> list[ParkingEvent]:
+        with self._lock:
+            return list(self.repository.events.values())
+
     def list_events(
         self,
         slot_id: str | None = None,
         event_type: str | None = None,
         limit: int = 100,
     ) -> list[ParkingEvent]:
-        events = list(self.repository.events.values())
+        events = self.event_snapshot()
         if slot_id is not None:
             events = [event for event in events if event.slot_id == slot_id]
         if event_type is not None:
@@ -230,32 +335,46 @@ class ParkingService:
         self,
         previous: SlotOccupancy | None,
         current: SlotOccupancy,
-        trace_id: str,
-        evidence_uri: str | None,
+        frame_id: str | None,
+        observation: SlotObservationInput,
     ) -> ParkingEvent | None:
-        previous_state = previous.state if previous is not None else OccupancyState.free
+        previous_state = previous.state if previous is not None else OccupancyState.unknown
         if previous_state == current.state:
             return None
 
-        event_type: str
-        if current.state == OccupancyState.occupied and previous_state != OccupancyState.occupied:
-            event_type = "arrival"
-        elif current.state == OccupancyState.free and previous_state == OccupancyState.occupied:
-            event_type = "departure"
-        elif current.state == OccupancyState.unknown:
+        event_type: Literal["arrival", "departure", "unknown"]
+        if current.state == OccupancyState.unknown:
             event_type = "unknown"
+            if previous_state in {OccupancyState.occupied, OccupancyState.free}:
+                self._last_confirmed[current.slot_id] = previous_state
         else:
-            event_type = "dwell_update"
+            # Crossing an uncertain interval must not invent a second arrival,
+            # erase a departure, or count the first observation as a transition.
+            if previous_state == OccupancyState.unknown:
+                previous_state = self._last_confirmed.get(current.slot_id, previous_state)
+            if current.state == OccupancyState.occupied and previous_state == OccupancyState.free:
+                event_type = "arrival"
+            elif current.state == OccupancyState.free and previous_state == OccupancyState.occupied:
+                event_type = "departure"
+            else:
+                return None
 
+        event_id = self.repository.next_event_id()
         return ParkingEvent(
-            id=self.repository.next_event_id(),
+            id=event_id,
+            camera_id=current.camera_id,
+            frame_id=frame_id,
             slot_id=current.slot_id,
-            event_type=event_type,  # type: ignore[arg-type]
+            event_type=event_type,
             previous_state=previous_state,
             next_state=current.state,
             confidence=current.confidence,
-            trace_id=trace_id,
-            evidence_uri=evidence_uri,
+            trace_id=current.trace_id,
+            model_version=current.model_version,
+            layout_version=current.layout_version,
+            config_version=settings.vision_config_version,
+            evidence=observation.model_copy(update={"observed_at": current.observed_at}),
+            evidence_uri=observation.evidence_uri or f"/events/{event_id}#/evidence",
             occurred_at=current.observed_at,
         )
 
@@ -293,18 +412,26 @@ class ParkingService:
         camera_id: str,
         observations_count: int,
         unknown_count: int,
-        last_frame_at: datetime | None,
+        last_frame_at: datetime,
+        blur_score: float | None,
+        brightness_score: float | None,
     ) -> CameraHealth:
         unknown_rate = unknown_count / max(observations_count, 1)
         status: Literal["ok", "degraded", "down"] = "degraded" if unknown_rate > 0.35 else "ok"
         reason = "High unknown-state rate." if status == "degraded" else "Frames processed."
+        previous = self.repository.camera_health.get(camera_id)
+        interval = (
+            (last_frame_at - previous.last_frame_at).total_seconds()
+            if previous and previous.last_frame_at
+            else 0.0
+        )
         return self.repository.update_camera_health(
             CameraHealth(
                 camera_id=camera_id,
                 status=status,
-                frame_rate=float(observations_count),
-                blur_score=0.8,
-                brightness_score=0.8,
+                frame_rate=round(1.0 / interval, 4) if interval > 0 else 0.0,
+                blur_score=blur_score if blur_score is not None else 0.0,
+                brightness_score=brightness_score if brightness_score is not None else 0.0,
                 unknown_state_rate=round(unknown_rate, 4),
                 last_frame_at=last_frame_at,
                 reason=reason,

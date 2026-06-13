@@ -48,3 +48,30 @@ def test_temporal_engine_marks_low_quality_unknown() -> None:
 
     assert state.state == SlotState.unknown
     assert state.unknown_streak == 1
+
+
+def test_degraded_frames_never_vote_for_recovery() -> None:
+    for previous, signal, expected in [
+        (0.05, 0.72, SlotState.occupied),
+        (0.95, 0.30, SlotState.free),
+    ]:
+        engine = OccupancyEngine()
+        engine.update(observation(previous))
+        for _ in range(3):
+            degraded = engine.update(observation(signal, quality=0.10))
+            assert degraded.state == SlotState.unknown
+            assert degraded.occupied_streak == degraded.free_streak == 0
+        assert degraded.unknown_streak == 3
+        first = engine.update(observation(signal))
+        assert first.state not in (SlotState.free, SlotState.occupied)
+        assert first.smoothed_score == signal
+        assert engine.update(observation(signal)).state == expected
+
+
+def test_ambiguous_score_cannot_inherit_confidence() -> None:
+    engine = OccupancyEngine()
+    engine.update(observation(1.0))
+    assert engine.update(observation(0.59)).state == SlotState.maybe_occupied
+    for invalid in (float("nan"), float("inf"), float("-inf")):
+        assert engine.update(observation(invalid)).state == SlotState.unknown
+        assert engine.update(observation(1.0, quality=invalid)).state == SlotState.unknown

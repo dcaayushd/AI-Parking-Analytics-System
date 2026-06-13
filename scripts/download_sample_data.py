@@ -8,6 +8,7 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -258,7 +259,9 @@ def video_dimensions(path: Path) -> tuple[int, int]:
         capture.release()
 
 
-def build_layout(video_width: int, video_height: int, source: dict) -> dict:
+def build_layout(
+    video_width: int, video_height: int, source: dict[str, str]
+) -> dict[str, Any]:
     scale_x = video_width / SOURCE_IMAGE_WIDTH
     scale_y = video_height / SOURCE_IMAGE_HEIGHT
     slot_width = PARKING_WIDTH * scale_x

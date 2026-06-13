@@ -10,7 +10,7 @@
     "id": "pklot-pucpr-camera",
     "name": "PKLot PUCPR Camera",
     "site_id": "pklot-pucpr",
-    "stream_uri": "file:///Users/dcaayushd/Development/Projects/AI-Parking-Analytics-System/data/external/kaggle/blanderbuss-parking-lot-dataset/PKLot/PKLot/PUCPR/Sunny/2012-09-11/2012-09-11_15_27_08.jpg",
+    "stream_uri": "file://data/external/kaggle/blanderbuss-parking-lot-dataset/PKLot/PKLot/PUCPR/Sunny/2012-09-11/2012-09-11_15_27_08.jpg",
     "calibration_version": "pklot-pucpr-v1",
     "frame_width": 1280.0,
     "frame_height": 720.0,

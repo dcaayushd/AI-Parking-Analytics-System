@@ -18,7 +18,7 @@ def create_analytics_router(get_context: Callable[[], AppContext]) -> APIRouter:
         context: AppContext = Depends(get_context),
     ) -> EntryExitSummary:
         return context.analytics_engine.entry_exit_summary(
-            context.parking.list_events(limit=500),
+            context.parking.event_snapshot(),
             camera_id=camera_id,
         )
 

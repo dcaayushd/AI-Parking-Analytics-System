@@ -26,7 +26,6 @@ def create_media_router(get_context: Callable[[], AppContext]) -> APIRouter:
             return context.vision.analyze_image(
                 path,
                 camera_id=camera_id,
-                source_filename=file.filename,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

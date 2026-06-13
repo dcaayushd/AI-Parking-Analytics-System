@@ -1,9 +1,6 @@
 import numpy as np
 
 from app.models import BoundingBox, ParkingSlot, Point, Polygon, VehicleDetection
-from app.repository import ParkingRepository
-from app.services.parking import ParkingService
-from app.services.vision_pipeline import VisionPipeline
 from app.vision.frame_analyzer import FrameAnalyzer, OccupancyFusionConfig
 
 
@@ -167,17 +164,16 @@ def test_pipeline_falls_back_when_detector_only_loose_bbox_overlaps_slot() -> No
     frame = np.full((160, 160, 3), 128, dtype=np.uint8)
     frame[54:108, 38:122] = 36
     frame[66:96, 58:102] = 72
-    occupancy_mask = np.zeros((160, 160), dtype=np.uint8)
     parking_slot = slot("P-UNDERCOVER", start=20, end=140)
-    repository = ParkingRepository()
-    pipeline = VisionPipeline(repository, ParkingService(repository))
-
-    assert pipeline._detector_under_covers_edge_occupied_slots(  # noqa: SLF001
+    analysis = FrameAnalyzer().analyze(
+        frame,
+        [parking_slot],
         detections=[detection(20, 20, 140, 140, confidence=0.10)],
-        frame=frame,
-        occupancy_mask=occupancy_mask,
-        slots=[parking_slot],
     )
+
+    assert analysis.scores[0].fusion_source == "edge_only"
+    assert analysis.scores[0].occupancy_score >= 0.65
+    assert "calibrated-edge-fallback" in analysis.model_version
 
 
 def test_visual_fallback_rejects_line_and_shadow_only_evidence() -> None:

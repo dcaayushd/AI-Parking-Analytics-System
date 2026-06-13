@@ -1,11 +1,20 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import create_app
 from app.models import OccupancyState
 from app.repository import ParkingRepository
+
+
+@pytest.fixture(autouse=True)
+def local_reference_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These endpoint tests exercise the sample layout and its demonstration labels."""
+    monkeypatch.setattr(settings, "app_env", "local")
+    monkeypatch.setattr(settings, "slot_classifier_path", None)
+    monkeypatch.setattr(settings, "auto_analyze_reference_on_startup", True)
 
 
 def active_reference_slots() -> int:
@@ -42,7 +51,11 @@ def test_reference_api_lists_cameras_and_slots() -> None:
     assert states.status_code == 200
     assert health.status_code == 200
     assert cameras.json()[0]["id"] == settings.default_camera_id
-    assert health.json()["status"] == "ok"
+    if Path(cameras.json()[0]["reference_image_uri"].lstrip("/")).is_file():
+        assert health.json()["status"] == "ok"
+    else:
+        assert health.json()["status"] == "degraded"
+        assert health.json()["unknown_state_rate"] > 0.35
     assert len(slots.json()) == active_reference_slots()
     assert len(states.json()) == active_reference_slots()
     assert "PUCPR-1" in slot_ids
@@ -67,7 +80,10 @@ def test_top_down_lot_view_contains_slot_states() -> None:
         and min(point["y"] for point in slot["polygon"]["points"]) <= 10
     ]
     assert edge_slots
-    assert any(slot["state"] == "occupied" for slot in edge_slots)
+    if Path(body["reference_image_uri"].lstrip("/")).is_file():
+        assert any(slot["state"] == "occupied" for slot in edge_slots)
+    else:
+        assert all(slot["state"] == "unknown" for slot in edge_slots)
 
 
 def test_system_pipeline_explains_ai_calibration_and_data_layers() -> None:
@@ -116,7 +132,9 @@ def test_observation_creates_arrival_and_updates_utilization() -> None:
 
     utilization = api.get("/analytics/utilization").json()
     assert utilization["occupied_slots"] == initial_occupied + 1
-    assert utilization["utilization_rate"] == round((initial_occupied + 1) / active_reference_slots(), 4)
+    assert utilization["utilization_rate"] == round(
+        (initial_occupied + 1) / active_reference_slots(), 4
+    )
 
 
 def test_low_quality_observation_marks_unknown_and_degrades_camera() -> None:

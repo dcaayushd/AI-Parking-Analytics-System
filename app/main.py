@@ -40,6 +40,7 @@ from app.routes.analytics import create_analytics_router
 from app.routes.media import create_media_router
 from app.routes.vision import create_vision_router
 from app.routes.vision_enhanced import create_enhanced_vision_router
+from app.services.parking import InvalidObservation
 from app.vision.model_profiles import recommended_model_profiles
 
 
@@ -74,7 +75,7 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
     app.state.context = context
     Path(settings.processed_dir).mkdir(parents=True, exist_ok=True)
     app.mount("/artifacts", StaticFiles(directory=settings.processed_dir), name="artifacts")
-    
+
     # Mount /data to serve reference images and processed videos
     data_dir = Path("data")
     if data_dir.exists():
@@ -130,8 +131,12 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
         slots = context.parking.list_slots()
         states = context.parking.list_states()
         layout_version = slots[0].layout_version if slots else "unconfigured"
-        model_version = context.vision.detector.model_version
-        detector_status = "ready" if context.vision.detector.load_error is None else "fallback"
+        classifier = context.vision.frame_analyzer.classifier
+        model_version = classifier.version if classifier else context.vision.detector.model_version
+        device = "cpu" if classifier else settings.inference_device
+        detector_status = (
+            "ready" if classifier or context.vision.detector.load_error is None else "fallback"
+        )
         persistence = "Runtime state in memory; SQL schema and migrations are ready for deployment persistence"
         return SystemPipelineResponse(
             camera_id=camera.id if camera else "unconfigured",
@@ -139,7 +144,7 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
             layout_version=layout_version,
             calibration_version=camera.calibration_version if camera else None,
             model_version=model_version,
-            inference_device=settings.inference_device,
+            inference_device=device,
             database_url=settings.database_url,
             persistence=persistence,
             stages=[
@@ -147,7 +152,7 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
                     name="AI Vision",
                     role="Detect vehicles, fuse detector evidence with calibrated slot polygons, and suppress paint/shadow false positives.",
                     status=detector_status,
-                    detail=f"{model_version} on {settings.inference_device}",
+                    detail=f"{model_version} on {device}",
                 ),
                 SystemPipelineStage(
                     name="Calibration",
@@ -206,16 +211,25 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
         site_id: str | None = None,
         zone_id: str | None = None,
         state: OccupancyState | None = None,
+        camera_id: str | None = None,
         context: AppContext = Depends(get_context),
     ) -> list[ParkingSlot]:
-        return context.parking.list_slots(site_id=site_id, zone_id=zone_id, state=state)
+        try:
+            return context.parking.list_slots(
+                site_id=site_id, zone_id=zone_id, state=state, camera_id=camera_id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/slots", response_model=ParkingSlot, status_code=201, tags=["slots"])
     def create_slot(
         request: ParkingSlotCreate,
         context: AppContext = Depends(get_context),
     ) -> ParkingSlot:
-        return context.parking.create_slot(request)
+        try:
+            return context.parking.create_slot(request)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/slots/states", response_model=list[SlotOccupancy], tags=["slots"])
     def list_slot_states(
@@ -252,6 +266,8 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
     ) -> ObservationBatchResponse:
         try:
             return context.parking.process_observations(request)
+        except InvalidObservation as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

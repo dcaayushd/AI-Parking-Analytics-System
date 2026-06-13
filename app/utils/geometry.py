@@ -15,8 +15,9 @@ def point_in_polygon(point: Point, polygon: Polygon) -> bool:
     for i in range(count):
         pi = points[i]
         pj = points[j]
+        # A straddling edge has nonzero dy. Its sign determines the intersection.
         intersects = ((pi.y > point.y) != (pj.y > point.y)) and (
-            point.x < (pj.x - pi.x) * (point.y - pi.y) / max(pj.y - pi.y, 1e-9) + pi.x
+            point.x < (pj.x - pi.x) * (point.y - pi.y) / (pj.y - pi.y) + pi.x
         )
         if intersects:
             inside = not inside

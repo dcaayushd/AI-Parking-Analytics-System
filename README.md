@@ -4,9 +4,10 @@ Production-shaped computer vision platform for parking operations. The system tu
 parking-lot images, videos, and camera streams into slot-level occupancy, auditable events,
 analytics, evidence, and operator-facing dashboards.
 
-The current local default is a calibrated PKLot PUCPR lot with 100 active parking spaces.
-It can run with a lightweight OpenCV path for local development, or with an optional
-YOLOv8-compatible detector for stronger vehicle evidence.
+The local PUCPR demo has 100 annotated stalls and 111 supplemental polygons.
+The standard path combines YOLO vehicle detections with OpenCV slot scoring. An optional
+CPU random forest scores calibrated stalls directly. See the [training guide and measured
+results](evaluation/README.md) for accuracy, known failure cases, and deployment checks.
 
 ## Contents
 
@@ -60,14 +61,14 @@ version, confidence, and timestamp.
 - REST APIs, WebSocket slot-state snapshot, static artifact serving, and React dashboard.
 - SQL schema and migration path for SQLite/PostgreSQL-backed deployment.
 - Redis, MinIO, PostgreSQL, Streamlit, React, and GPU Docker profiles.
-- Offline and online evaluation scaffolding.
+- Offline PKLot evaluation by camera and weather, with optional release checks.
 
 ## Architecture
 
 This README architecture reflects the runnable code, with the same layer shape described in
 `SYSTEM_ARCHITECTURE.md`. The architecture file uses a generic 1920x1080, 8 columns x 15 rows
-grid example. The current bootstrapped PKLot layout is 1280x720 with 100 active calibrated
-spaces, while `/vision/calibrate-grid` can generate 8x15 single-side or double-side grid
+grid example. The current bootstrapped PKLot layout is 1280x720 with 100 annotated
+spaces and 111 additional estimates, while `/vision/calibrate-grid` can generate 8x15 single-side or double-side grid
 layouts for other lots.
 
 ```text
@@ -99,7 +100,7 @@ Standard vision path          Enhanced vision path           Dashboard/API path
 app/services/vision_pipeline  app/vision/unified_pipeline    frontend/react-dashboard
   - YOLOv8 detector             - AdvancedFrameAnalyzer         - App.tsx polls APIs
   - OpenCV frame analyzer       - IntelligentOccupancyEngine    - EnhancedCameraFeed
-  - PKLot XML evidence          - VehicleMetricsExtractor       - SVG slot overlays
+  - Optional slot classifier    - VehicleMetricsExtractor       - SVG slot overlays
   - slot scaling                - SpatialReasoner               - utilization chart
   - overlay renderer            - TemporalCoherence             - camera/list/map modes
         |                            |                             |
@@ -151,11 +152,9 @@ Frame input
   -> frame decode and optional sampling
   -> frame quality / OpenCV occupancy mask
   -> YOLOv8VehicleDetector when optional AI dependencies and weights are available
-  -> PKLot XML lookup for matching dataset images
   -> camera-specific calibrated slot lookup
   -> slot geometry scaled to actual frame dimensions
-  -> pixel-level bbox/slot intersection
-  -> edge-density fallback when detector evidence under-covers occupied slots
+  -> calibrated detector/edge fusion or the optional slot classifier
   -> OccupancyEngine hysteresis and debounce
   -> ParkingEvent emission when state transition is stable
   -> overlay image/video artifact
@@ -168,8 +167,8 @@ Frame input
 | --- | --- |
 | Frontend | React 19 dashboard with camera feed, schematic map, list view, SVG overlays, polling, and auto-grid controls |
 | Backend | FastAPI app with media, analytics, base vision, enhanced vision, events, capture, assistant, and WebSocket endpoints |
-| Vision | YOLOv8-compatible detector, OpenCV fallback, PKLot XML evidence path, slot scaling, overlay generation, enhanced intelligence bridge |
-| Occupancy | Runtime `ParkingService` uses `OccupancyEngine` thresholds and emits arrival, departure, dwell, and unknown events |
+| Vision | YOLOv8-compatible detector, OpenCV fallback, optional CPU slot classifier, slot scaling, overlay generation, enhanced intelligence bridge |
+| Occupancy | Runtime `ParkingService` uses `OccupancyEngine` thresholds and emits arrival, departure, and unknown events |
 | Enhanced intelligence | `UnifiedVisionPipeline`, `AdvancedFrameAnalyzer`, `IntelligentOccupancyEngine`, `SpatialReasoner`, `TemporalCoherence`, and `VisionIntegrationService` are wired through `AppContext` |
 | Persistence | Live app state is in `ParkingRepository`; SQL schema and migrations are present for SQLite/PostgreSQL deployment persistence |
 | Observability | Vision traces, evidence collection, metrics collector, camera health, feedback, and `/system/pipeline` status are available |
@@ -201,8 +200,7 @@ Client uploads image/video
   -> app/routes/media.py saves media under data/raw/uploads
   -> VisionPipeline.analyze_image or analyze_video
   -> YOLOv8VehicleDetector plus FrameAnalyzer
-  -> PKLot XML label path when a matching annotation exists
-  -> calibrated slot scoring and fusion
+  -> calibrated slot scoring from image pixels
   -> ParkingService.process_observations
   -> ParkingRepository stores current states and events
   -> ParkingOverlayRenderer writes overlay artifacts
@@ -210,10 +208,11 @@ Client uploads image/video
      overlay URI, and trace ID
 ```
 
-Key behavior in the production occupancy path:
+Uploaded filenames never trigger label lookup. With `SLOT_CLASSIFIER_PATH` unset,
+the standard path uses the following rules.
 
 - Detector overlap at or above `AI_OCCUPIED_OVERLAP_THRESHOLD` marks a slot occupied with
-  at least `AI_OCCUPIED_SCORE_FLOOR` confidence.
+  at least the `AI_OCCUPIED_SCORE_FLOOR` score, subject to spillover and quality checks.
 - No meaningful vehicle overlap caps the score by `AI_NO_DETECTION_SCORE_CAP`, reducing
   false positives from shadows, pavement texture, and painted lines.
 - Marginal overlaps are interpolated to reduce flicker when a car is off-center.
@@ -595,16 +594,17 @@ or a local `.env` file.
 | `DEFAULT_CAMERA_ID` | `pklot-pucpr-camera` | Bootstrapped camera |
 | `BOOTSTRAP_LAYOUT_PATH` | `data/index_config/pklot-sample-layout.json` | Startup layout |
 | `PKLOT_DATASET_DIR` | `data/external/kaggle/blanderbuss-parking-lot-dataset` | PKLot root |
-| `YOLO_MODEL_PATH` | `yolov8n.pt` | YOLO model path |
+| `YOLO_MODEL_PATH` | `yolov8n.pt` | Local weights, provisioned separately |
+| `SLOT_CLASSIFIER_PATH` | unset | Path to a trained OpenCV slot forest |
+| `VISION_CONFIG_VERSION` | `occupancy-v2` | Event provenance, bump when changing site settings |
 | `YOLO_CONFIDENCE` | `0.35` | Detector confidence threshold |
 | `YOLO_IOU` | `0.5` | Detector NMS IoU |
 | `INFERENCE_DEVICE` | `cpu` | `cpu`, `cuda`, or compatible runtime target |
 | `REALTIME_SAMPLE_EVERY` | `5` | Capture sampling interval |
 | `OCCUPANCY_ENTER_THRESHOLD` | `0.65` | FSM occupied threshold |
 | `OCCUPANCY_EXIT_THRESHOLD` | `0.35` | FSM free threshold |
-| `EVENT_DEBOUNCE_SECONDS` | `3.0` | Stable-state debounce period |
 | `ALLOW_UNCALIBRATED` | `true` | Permit experimental uncalibrated analysis |
-| `AUTO_ANALYZE_REFERENCE_ON_STARTUP` | `true` | Prime state from reference images |
+| `AUTO_ANALYZE_REFERENCE_ON_STARTUP` | `true` | Prime the local demo from a reference image |
 
 AI fusion knobs:
 
@@ -630,15 +630,18 @@ AI fusion knobs:
 | `data/index_config/` | Camera/slot layout JSON | Small configs can be committed |
 | `data/external/` | Downloaded datasets | Ignored |
 | `parking.db` | Local SQLite database | Ignored |
-| `yolov8n.pt` and other weights | Model weights | Ignored by policy |
+| `models/` and `yolov8n.pt` | Model weights | Ignored by policy |
 | `evaluation/eval_results/` | Generated eval outputs | Ignored except `.gitkeep` |
 
 Model/runtime notes:
 
 - `ultralytics` and `torch` are optional. Without them, the service uses the OpenCV fallback.
 - YOLO weights should not be committed. Store production weights in a registry or artifact store.
-- For PKLot, keep matching XML files available beside the images. The analyzer can use XML
-  parking-space polygons and labels as high-trust calibrated evidence for matching filenames.
+- If the YOLO weights are missing, inference uses OpenCV. The app does not download weights.
+- Only the local reference demo seeds PKLot labels. Direct Python callers can explicitly replay
+  adjacent annotations with `analyze_image(..., replay_pklot=True)` in local mode. Normal image
+  analysis and evaluation use image pixels. Configuring a slot classifier disables demo seeding.
+- In other environments the initial state is `unknown` until the first real observation.
 - Generated overlays are served under `/artifacts` and `/data/processed` with no-cache headers.
 
 ## Calibration And Occupancy Logic
@@ -674,35 +677,28 @@ occupied -> maybe_free -> free
 any state -> unknown when quality is degraded or evidence is insufficient
 ```
 
-The system uses enter/exit thresholds and debounce windows so a passing vehicle, glare, or
-short detector miss does not immediately flip slot state.
+After initialization, a moderate change needs two consecutive valid observations. Strong
+scores (at least 0.85 or at most 0.15 by default) can switch immediately. Ambiguous observations
+appear as `unknown`. Quality below 0.35 clears both streaks. Recovery to the same confirmed
+state preserves dwell time. A confirmed change across an uncertain interval emits one transition.
+
+Use `GET /slots?camera_id=...` for a camera's polygons. Include `camera_id` in `POST /slots`
+at multi-camera sites. Each slot ID is unique across the runtime. Replacing a polygon or layout
+clears the previous state. Observation batches are validated before any slot is updated.
+Each slot can appear once per frame. If supplied, `observed_at` must include a UTC offset and
+advance for that slot. Duplicate slots, stale samples, and camera/layout mismatches return 422.
 
 ## Events, Evidence, And Auditability
 
-Every event should answer: what changed, why the system believes it changed, and how to verify it.
+Each parking transition records the camera, frame (when supplied), slot, previous and next
+states, confidence, UTC timestamp, trace ID, and model, configuration, and layout versions.
+`GET /events/{event_id}` returns the original score and quality in `evidence`. A supplied
+`evidence_uri` is preserved. Otherwise the URI points to the event's inline evidence.
+The in-memory repository loses events on restart. Durable storage and image retention
+are separate deployment tasks.
 
-Core event fields:
-
-- `event_id`
-- `slot_id`
-- `event_type`
-- `previous_state`
-- `next_state`
-- `confidence`
-- `trace_id`
-- `evidence_uri`
-- `model_version`
-- `layout_version`
-- `occurred_at`
-
-Typical event types:
-
-- `arrival`
-- `departure`
-- `dwell_update`
-- `unknown`
-- `violation`
-- `camera_degraded`
+`GET /analytics/entry-exit?camera_id=...` counts all retained arrivals and departures for
+that camera, including events older than the most recent page.
 
 Operator feedback is accepted through:
 
@@ -727,6 +723,10 @@ questions over safe context such as docs, source code, events, analytics summari
 results, and runbooks. Unsafe or unsupported queries are routed through the security response path.
 
 ## Evaluation, Testing, And Quality Gates
+
+For real slot-level metrics, run `python -m evaluation.offline_eval --per-group 5` after
+indexing PKLot. The [evaluation guide](evaluation/README.md) covers training, camera holdouts,
+and quality gates. The seed video manifest describes targets only.
 
 Run the local healthcheck:
 
@@ -816,7 +816,7 @@ python3 scripts/download_pklot_dataset.py \
 
 - Install optional AI dependencies with `python3 -m pip install -e ".[ai]"`.
 - Confirm `YOLO_MODEL_PATH` points to an available model file.
-- For PKLot, keep the matching XML annotation available.
+- Check per-camera false-free rates with the [offline evaluator](evaluation/README.md).
 - Inspect `/system/pipeline` to confirm whether the detector is running or in fallback mode.
 
 ### Dashboard shows stale overlays

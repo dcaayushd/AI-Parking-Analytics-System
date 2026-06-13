@@ -19,9 +19,17 @@ class ParkingAnalyticsEngine:
         events: list[ParkingEvent],
         camera_id: str | None = None,
     ) -> EntryExitSummary:
-        entries = sum(1 for event in events if event.event_type == "arrival")
-        exits = sum(1 for event in events if event.event_type == "departure")
-        return EntryExitSummary(camera_id=camera_id, entries=entries, exits=exits, net_count=entries - exits)
+        entries = exits = 0
+        for event in events:
+            if camera_id is not None and event.camera_id != camera_id:
+                continue
+            if event.event_type == "arrival":
+                entries += 1
+            elif event.event_type == "departure":
+                exits += 1
+        return EntryExitSummary(
+            camera_id=camera_id, entries=entries, exits=exits, net_count=entries - exits
+        )
 
     def heatmap(
         self,

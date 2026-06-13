@@ -35,7 +35,7 @@ class AppContext:
     capture: RealtimeCaptureManager
     vision: VisionPipeline
     websocket: WebSocketManager
-    
+
     # New intelligent vision components
     vision_pipeline: object  # UnifiedVisionPipeline
     vision_integration: VisionIntegrationService
@@ -50,33 +50,37 @@ def build_context(load_reference: bool = True) -> AppContext:
     repository = ParkingRepository()
     if load_reference:
         repository.load_reference_layout()
-    
+
     analytics = AnalyticsService(repository)
     analytics_engine = ParkingAnalyticsEngine()
     parking = ParkingService(repository)
     assistant = AssistantService(repository, analytics)
     capture = RealtimeCaptureManager(repository, parking)
     websocket = WebSocketManager()
-    
+
     # Initialize new intelligent vision components
     vision_integration = VisionIntegrationService()  # type: ignore[no-untyped-call]
     analytics_integration = AnalyticsIntegrationService()  # type: ignore[no-untyped-call]
     vision_query_executor = QueryExecutionService(vision_integration)
     vision_security = VisionSecurityGuardrails()  # type: ignore[no-untyped-call]
     vision_input_guard = VisionInputGuard()  # type: ignore[no-untyped-call]
-    
+
     vision = VisionPipeline(
         repository,
         parking,
         unified_pipeline=default_orchestrator.pipeline,
         vision_integration=vision_integration,
     )
-    if load_reference and settings.auto_analyze_reference_on_startup:
+    if (
+        load_reference
+        and settings.app_env == "local"
+        and settings.auto_analyze_reference_on_startup
+    ):
         _prime_reference_image_states(repository, vision)
-    
+
     # Build parking spaces cache from repository
     parking_spaces = {slot.id: slot for slot in repository.slots.values()}
-    
+
     return AppContext(
         repository=repository,
         parking=parking,
@@ -109,7 +113,12 @@ def _prime_reference_image_states(
             vision.analyze_image(
                 image_path,
                 camera_id=camera.id,
-                source_filename=image_path.name,
+                is_reference=True,
+                replay_pklot=(
+                    not settings.slot_classifier_path
+                    and camera.site_id.startswith("pklot-")
+                    and image_path.with_suffix(".xml").is_file()
+                ),
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning(

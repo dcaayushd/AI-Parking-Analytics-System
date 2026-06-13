@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from app.config import settings
 from app.models import (
@@ -51,7 +52,9 @@ class ParkingRepository:
     def load_layout_file(self, layout_path: Path) -> None:
         payload = json.loads(layout_path.read_text(encoding="utf-8"))
         camera = Camera(**payload["camera"])
-        labels = payload.get("labels", {})
+        # Dataset labels are fixtures for the local reference demo only.
+        use_labels = settings.app_env == "local" and not settings.slot_classifier_path
+        labels = payload.get("labels", {}) if use_labels else {}
         self.upsert_camera(camera)
         observed_at = datetime.now(timezone.utc)
         unknown_count = 0
@@ -62,6 +65,7 @@ class ParkingRepository:
         slots = augment_visible_pklot_slots(camera, slots)
 
         for slot in slots:
+            slot.camera_id = camera.id
             state = OccupancyState(labels.get(slot.id, OccupancyState.unknown.value))
             if slot.active:
                 active_slots += 1
@@ -71,15 +75,16 @@ class ParkingRepository:
             self.occupancy[slot.id] = SlotOccupancy(
                 slot_id=slot.id,
                 state=state,
-                confidence=1.0,
+                confidence=0.0 if state == OccupancyState.unknown else 1.0,
                 camera_id=camera.id,
                 layout_version=slot.layout_version,
                 model_version="bootstrap",
                 trace_id="bootstrap",
+                is_reference=True,
                 observed_at=observed_at,
             )
         unknown_rate = unknown_count / max(active_slots, 1)
-        status: str = "degraded" if unknown_rate > 0.35 else "ok"
+        status: Literal["ok", "degraded"] = "degraded" if unknown_rate > 0.35 else "ok"
         reason = (
             "Bootstrapped from layout with high unknown-state rate."
             if status == "degraded"
@@ -199,12 +204,13 @@ class ParkingRepository:
             self.upsert_slot(slot)
             self.occupancy[slot.id] = SlotOccupancy(
                 slot_id=slot.id,
-                state=OccupancyState.free,
-                confidence=1.0,
+                state=OccupancyState.unknown,
+                confidence=0.0,
                 camera_id=camera.id,
                 layout_version=slot.layout_version,
                 model_version="bootstrap",
                 trace_id="bootstrap",
+                is_reference=True,
                 observed_at=datetime.now(timezone.utc),
             )
 
@@ -224,6 +230,12 @@ class ParkingRepository:
         return camera
 
     def upsert_slot(self, slot: ParkingSlot) -> ParkingSlot:
+        if slot.camera_id is None:
+            # Preserve legacy single-camera layouts without letting a newly
+            # registered second camera inherit the first camera's polygons.
+            candidates = [cam.id for cam in self.cameras.values() if cam.site_id == slot.site_id]
+            if len(candidates) == 1:
+                slot = slot.model_copy(update={"camera_id": candidates[0]})
         self.slots[slot.id] = slot
         return slot
 

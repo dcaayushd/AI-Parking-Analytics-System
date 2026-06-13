@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,14 @@ from app.config import settings
 from app.models import BoundingBox, VehicleDetection
 
 VEHICLE_CLASS_IDS = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+
+
+def load_yolo_model(model_path: str) -> Any:
+    """Load a provisioned model without triggering an implicit weights download."""
+    path = Path(model_path).expanduser()
+    if not path.exists():
+        raise FileNotFoundError(f"Missing YOLO weights: {path}")
+    return import_module("ultralytics").YOLO(str(path))
 
 
 @dataclass(frozen=True)
@@ -85,9 +94,7 @@ class YOLOv8VehicleDetector:
         if self._load_error is not None:
             return None
         try:
-            from ultralytics import YOLO  # type: ignore[attr-defined]
-
-            self._model = YOLO(self.runtime.model_path)
+            self._model = load_yolo_model(self.runtime.model_path)
             return self._model
         except Exception as exc:  # noqa: BLE001
             self._load_error = str(exc)

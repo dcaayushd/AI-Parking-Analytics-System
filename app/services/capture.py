@@ -47,7 +47,12 @@ class RealtimeCaptureManager:
         )
         thread = threading.Thread(
             target=self._run_capture,
-            args=(camera_id, camera.stream_uri, sample_every or settings.realtime_sample_every, max_frames),
+            args=(
+                camera_id,
+                camera.stream_uri,
+                sample_every or settings.realtime_sample_every,
+                max_frames,
+            ),
             daemon=True,
         )
         self._threads[camera_id] = thread
@@ -104,7 +109,6 @@ class RealtimeCaptureManager:
                 source=source,
                 config=VideoProcessingConfig(
                     camera_id=camera_id,
-                    model_version=settings.default_model_version,
                     sample_every=sample_every,
                     max_frames=max_frames,
                 ),
@@ -123,7 +127,9 @@ class RealtimeCaptureManager:
 
     def _set_status(self, camera_id: str, **updates: object) -> None:
         with self._lock:
-            current = self._statuses.get(camera_id, CaptureStatus(camera_id=camera_id, running=False))
+            current = self._statuses.get(
+                camera_id, CaptureStatus(camera_id=camera_id, running=False)
+            )
             self._statuses[camera_id] = current.model_copy(
                 update={**updates, "updated_at": datetime.now(timezone.utc)}
             )

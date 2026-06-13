@@ -33,7 +33,7 @@ class ImprovedSpaceDetector:
     - Respecting grid structure
     """
     
-    def __init__(self):
+    def __init__(self) -> None:
         self.min_space_size = 20  # Minimum pixels
         self.max_space_size = 500  # Maximum pixels
     

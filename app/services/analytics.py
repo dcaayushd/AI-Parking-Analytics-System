@@ -17,9 +17,7 @@ class AnalyticsService:
 
         slot_ids = {slot.id for slot in slots}
         states = [
-            state
-            for state in self.repository.occupancy.values()
-            if state.slot_id in slot_ids
+            state for state in self.repository.occupancy.values() if state.slot_id in slot_ids
         ]
         counts = {state: 0 for state in OccupancyState}
         for occupancy in states:
@@ -34,7 +32,7 @@ class AnalyticsService:
             free_slots=counts[OccupancyState.free],
             blocked_slots=counts[OccupancyState.blocked],
             reserved_slots=counts[OccupancyState.reserved],
-            unknown_slots=counts[OccupancyState.unknown],
+            unknown_slots=counts[OccupancyState.unknown] + total - len(states),
             utilization_rate=round(occupied / total, 4) if total else 0.0,
         )
 
@@ -42,7 +40,9 @@ class AnalyticsService:
         now = datetime.now(timezone.utc)
         active_slot_ids = {slot.id for slot in self.repository.slots.values() if slot.active}
         states = [
-            state for state in self.repository.occupancy.values() if state.slot_id in active_slot_ids
+            state
+            for state in self.repository.occupancy.values()
+            if state.slot_id in active_slot_ids
         ]
         if site_id is not None:
             slot_ids = {
@@ -52,9 +52,18 @@ class AnalyticsService:
             }
             states = [state for state in states if state.slot_id in slot_ids]
 
+        arrivals: dict[tuple[str, str, str], datetime] = {}
+        for event in list(self.repository.events.values()):
+            key = (event.camera_id, event.slot_id, event.layout_version)
+            if event.event_type == "arrival":
+                arrivals[key] = event.occurred_at
+            elif event.event_type == "departure":
+                arrivals.pop(key, None)
+
         summaries: list[DwellSummary] = []
         for state in states:
-            since = self._last_arrival_at(state.slot_id) if state.state == OccupancyState.occupied else None
+            key = (state.camera_id, state.slot_id, state.layout_version)
+            since = arrivals.get(key) if state.state == OccupancyState.occupied else None
             summaries.append(
                 DwellSummary(
                     slot_id=state.slot_id,
@@ -64,11 +73,3 @@ class AnalyticsService:
                 )
             )
         return sorted(summaries, key=lambda summary: summary.slot_id)
-
-    def _last_arrival_at(self, slot_id: str) -> datetime | None:
-        arrivals = [
-            event.occurred_at
-            for event in self.repository.events.values()
-            if event.slot_id == slot_id and event.event_type == "arrival"
-        ]
-        return max(arrivals) if arrivals else None

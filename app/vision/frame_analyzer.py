@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, cast
+from pathlib import Path
+from typing import cast
 
 import cv2
 import numpy as np
 
 from app.config import settings
-from app.models import ParkingSlot, Point, VehicleDetection
+from app.models import FusionSource, ParkingSlot, Point, SlotObservationInput, VehicleDetection
 from app.utils.geometry import point_in_polygon
+from app.vision.slot_classifier import SlotClassifier
 
 
 VEHICLE_CLASS_NAMES = {
@@ -40,9 +42,25 @@ class SlotScore:
     edge_score: float = 0.0
     detection_overlap: float = 0.0
     detection_confidence: float = 0.0
-    fusion_source: Literal["edge_only", "ai_occupied", "ai_suppressed", "ai_marginal"] = (
-        "edge_only"
-    )
+    fusion_source: FusionSource = "edge_only"
+
+    def observation(self) -> SlotObservationInput:
+        return SlotObservationInput(
+            slot_id=self.slot_id,
+            occupancy_score=self.occupancy_score,
+            quality_score=self.quality_score,
+            edge_score=self.edge_score,
+            detection_overlap=self.detection_overlap,
+            detection_confidence=self.detection_confidence,
+            fusion_source=self.fusion_source,
+        )
+
+
+@dataclass(frozen=True)
+class FrameAnalysis:
+    scores: list[SlotScore]
+    quality: FrameQuality
+    model_version: str
 
 
 @dataclass(frozen=True)
@@ -58,8 +76,11 @@ class OccupancyFusionConfig:
 
 
 @dataclass(frozen=True)
-class DetectionMask:
-    mask: np.ndarray
+class DetectionRegion:
+    left: int
+    top: int
+    right: int
+    bottom: int
     pixels: int
     confidence: float
     anchor_points: tuple[Point, ...]
@@ -92,8 +113,53 @@ class VehicleBodyEvidence:
 
 
 class FrameAnalyzer:
-    def __init__(self, fusion_config: OccupancyFusionConfig | None = None) -> None:
+    def __init__(
+        self,
+        fusion_config: OccupancyFusionConfig | None = None,
+        *,
+        classifier: SlotClassifier | None = None,
+    ) -> None:
         self.fusion_config = fusion_config or OccupancyFusionConfig()
+        self.classifier = classifier
+
+    @classmethod
+    def from_settings(cls) -> FrameAnalyzer:
+        path = settings.slot_classifier_path
+        return cls(classifier=SlotClassifier.load(Path(path)) if path else None)
+
+    def analyze(
+        self,
+        frame: np.ndarray,
+        slots: list[ParkingSlot],
+        detections: list[VehicleDetection] | None = None,
+        detector_version: str = "opencv",
+    ) -> FrameAnalysis:
+        """Score a single frame. None means detector unavailable, [] means no hits."""
+        quality = self.quality(frame)
+        if self.classifier is not None:
+            predictions = self.classifier.predict(frame, slots)
+            scores = [
+                SlotScore(
+                    slot_id=slot.id,
+                    occupancy_score=round(score, 4) if score is not None else 0.5,
+                    quality_score=quality.quality_score if score is not None else 0.0,
+                    fusion_source="slot_classifier",
+                )
+                for slot, score in zip(slots, predictions, strict=True)
+            ]
+            return FrameAnalysis(scores, quality, self.classifier.version)
+
+        scores, under_covered = self._score_slots(
+            frame, self.parking_occupancy_mask(frame), slots, True, detections, quality
+        )
+        if under_covered:
+            scores = [
+                SlotScore(score.slot_id, score.edge_score, score.quality_score, score.edge_score)
+                for score in scores
+            ]
+        if detections is None or under_covered:
+            detector_version = f"{detector_version}+calibrated-edge-fallback-v1"
+        return FrameAnalysis(scores, quality, detector_version)
 
     def quality(self, frame: np.ndarray) -> FrameQuality:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -115,108 +181,90 @@ class FrameAnalyzer:
         normalize: bool = False,
         detections: list[VehicleDetection] | None = None,
     ) -> list[SlotScore]:
-        quality = self.quality(frame).quality_score
+        scores, _ = self._score_slots(
+            frame, occupancy_mask, slots, normalize, detections, self.quality(frame)
+        )
+        return scores
+
+    def _score_slots(
+        self,
+        frame: np.ndarray,
+        occupancy_mask: np.ndarray,
+        slots: list[ParkingSlot],
+        normalize: bool,
+        detections: list[VehicleDetection] | None,
+        quality: FrameQuality,
+    ) -> tuple[list[SlotScore], bool]:
+        boxes = self._detection_regions(occupancy_mask.shape, detections)
         scores: list[SlotScore] = []
-        detection_masks = self._detection_masks(occupancy_mask.shape, detections)
-
+        likely_occupied = matched = 0
         for slot in slots:
+            region = self._slot_mask_region(occupancy_mask.shape, slot)
+            if region is None:
+                scores.append(SlotScore(slot.id, 0.5, 0.0, edge_score=0.5))
+                continue
+
+            rows = slice(region.y, region.y + region.height)
+            cols = slice(region.x, region.x + region.width)
+            foreground = cv2.bitwise_and(occupancy_mask[rows, cols], region.mask)
+            edge = cv2.countNonZero(foreground) / region.pixels
+            if normalize:
+                edge = self._normalized_slot_score(
+                    edge, frame[rows, cols], region.mask, region.pixels
+                )
             if detections is None:
-                region = self._slot_mask_region(occupancy_mask.shape, slot)
-                mask = region.mask
-                slot_pixels = region.pixels
-                frame_for_score = frame[
-                    region.y : region.y + region.height,
-                    region.x : region.x + region.width,
-                ]
-                occupancy_mask_for_score = occupancy_mask[
-                    region.y : region.y + region.height,
-                    region.x : region.x + region.width,
-                ]
-            else:
-                mask = self._slot_mask(occupancy_mask.shape, slot)
-                slot_pixels = int(cv2.countNonZero(mask))
-                frame_for_score = frame
-                occupancy_mask_for_score = occupancy_mask
-
-            if slot_pixels == 0:
-                raw_score = 0.0
-            else:
-                occupied_pixels = int(
-                    cv2.countNonZero(cv2.bitwise_and(occupancy_mask_for_score, mask))
+                scores.append(
+                    SlotScore(slot.id, round(edge, 4), quality.quality_score, round(edge, 4))
                 )
-                raw_score = min(occupied_pixels / slot_pixels, 1.0)
+                continue
 
-            traditional_score = (
-                self._normalized_slot_score(raw_score, frame_for_score, mask, slot_pixels)
-                if normalize
-                else raw_score
-            )
-
-            if detections is not None:
-                occupancy_score, match, source = self._fuse_score(
-                    slot=slot,
-                    slot_mask=mask,
-                    slot_pixels=slot_pixels,
-                    edge_score=traditional_score,
-                    detection_masks=detection_masks,
-                )
-            else:
-                occupancy_score = traditional_score
-                match = SlotDetectionMatch(
-                    slot_coverage=0.0,
-                    bbox_coverage=0.0,
-                    confidence=0.0,
-                    center_inside_slot=False,
-                )
-                source = "edge_only"
-
+            match = self._best_detection_match(slot, region, boxes)
+            score, source = self._fuse_score(edge, match)
             scores.append(
                 SlotScore(
                     slot_id=slot.id,
-                    occupancy_score=round(occupancy_score, 4),
-                    quality_score=quality,
-                    edge_score=round(traditional_score, 4),
+                    occupancy_score=round(score, 4),
+                    quality_score=quality.quality_score,
+                    edge_score=round(edge, 4),
                     detection_overlap=round(match.slot_coverage, 4),
                     detection_confidence=round(match.confidence, 4),
                     fusion_source=source,
                 )
             )
-        return scores
+            if edge >= settings.occupancy_enter_threshold:
+                likely_occupied += 1
+                if match.slot_coverage >= self.fusion_config.free_overlap_threshold and (
+                    match.center_inside_slot
+                    or match.slot_coverage >= self.fusion_config.occupied_overlap_threshold * 0.5
+                ):
+                    matched += 1
 
-    def _slot_mask(self, shape: tuple[int, ...], slot: ParkingSlot) -> np.ndarray:
+        # Reuse the same visual scores and matches for the scene-level coverage check.
+        under_covered = (
+            likely_occupied > 0
+            and likely_occupied / len(slots) >= settings.ai_empty_detector_edge_fallback_fraction
+            and matched / likely_occupied < settings.ai_detector_slot_coverage_fallback_ratio
+        )
+        return scores, under_covered
+
+    def _slot_mask_region(self, shape: tuple[int, ...], slot: ParkingSlot) -> SlotMaskRegion | None:
         height, width = shape[:2]
-        mask = np.zeros((height, width), dtype=np.uint8)
         points = np.array(
-            [[int(point.x), int(point.y)] for point in slot.polygon.points],
+            [(round(point.x), round(point.y)) for point in slot.polygon.points],
             dtype=np.int32,
         )
-        cv2.fillPoly(mask, [points], 255)
-        return mask
-
-    def _slot_mask_region(self, shape: tuple[int, ...], slot: ParkingSlot) -> SlotMaskRegion:
-        height, width = shape[:2]
-        points = np.array(
-            [[int(round(point.x)), int(round(point.y))] for point in slot.polygon.points],
-            dtype=np.int32,
-        )
-        x, y, region_width, region_height = cv2.boundingRect(points)
-        x = max(0, min(width - 1, x))
-        y = max(0, min(height - 1, y))
-        x2 = max(x + 1, min(width, x + region_width))
-        y2 = max(y + 1, min(height, y + region_height))
-        shifted = points.copy()
-        shifted[:, 0] = np.clip(shifted[:, 0] - x, 0, x2 - x - 1)
-        shifted[:, 1] = np.clip(shifted[:, 1] - y, 0, y2 - y - 1)
-        mask = np.zeros((y2 - y, x2 - x), dtype=np.uint8)
-        cv2.fillPoly(mask, [shifted], 255)
-        return SlotMaskRegion(
-            x=x,
-            y=y,
-            width=x2 - x,
-            height=y2 - y,
-            mask=mask,
-            pixels=int(cv2.countNonZero(mask)),
-        )
+        left, top, w, h = cv2.boundingRect(points)
+        x, y = max(0, left), max(0, top)
+        right, bottom = min(width, left + w), min(height, top + h)
+        if right - x < 5 or bottom - y < 5 or cv2.contourArea(points) < 1:
+            return None
+        mask = np.zeros((bottom - y, right - x), dtype=np.uint8)
+        # Let OpenCV clip edges. Clamping vertices distorts partially visible polygons.
+        cv2.fillPoly(mask, [points], 255, offset=(-x, -y))
+        pixels = cv2.countNonZero(mask)
+        if pixels < 24 or pixels < 0.5 * cv2.contourArea(points):
+            return None
+        return SlotMaskRegion(x, y, right - x, bottom - y, mask, pixels)
 
     def parking_occupancy_mask(self, frame: np.ndarray) -> np.ndarray:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -345,9 +393,7 @@ class FrameAnalyzer:
         core_mask = self._slot_core_mask(interior_mask)
         core_pixels = int(cv2.countNonZero(core_mask))
         core_vehicle_pixels = (
-            int(cv2.countNonZero(cv2.bitwise_and(vehicle_like, core_mask)))
-            if core_pixels
-            else 0
+            int(cv2.countNonZero(cv2.bitwise_and(vehicle_like, core_mask))) if core_pixels else 0
         )
         core_vehicle_ratio = core_vehicle_pixels / max(core_pixels, 1)
 
@@ -401,11 +447,7 @@ class FrameAnalyzer:
             evidence.shape_score >= 0.42
             and edge_p90 >= 165.0
             and gray_std >= 32.0
-            and (
-                dark_pixel_ratio >= 0.16
-                or bright_roof_ratio >= 0.04
-                or largest_ratio >= 0.10
-            )
+            and (dark_pixel_ratio >= 0.16 or bright_roof_ratio >= 0.04 or largest_ratio >= 0.10)
         )
         if partial_vehicle_floor:
             score = max(score, 0.68)
@@ -418,17 +460,9 @@ class FrameAnalyzer:
             and not partial_vehicle_floor
         ):
             score = min(score, 0.34)
-        if (
-            core_vehicle_ratio < 0.035
-            and largest_ratio < 0.30
-            and not partial_vehicle_floor
-        ):
+        if core_vehicle_ratio < 0.035 and largest_ratio < 0.30 and not partial_vehicle_floor:
             score = min(score, 0.25)
-        elif (
-            core_vehicle_ratio < 0.055
-            and largest_ratio < 0.22
-            and not partial_vehicle_floor
-        ):
+        elif core_vehicle_ratio < 0.055 and largest_ratio < 0.22 and not partial_vehicle_floor:
             score = min(score, 0.34)
         if flat_dark_shadow:
             score = 0.34
@@ -477,16 +511,10 @@ class FrameAnalyzer:
         spans_width = touches_left and touches_right and comp_width / width >= 0.72
 
         top_only_spill = (
-            spans_width
-            and rel_top <= 0.08
-            and rel_height <= 0.56
-            and bottom_ratio <= 0.10
+            spans_width and rel_top <= 0.08 and rel_height <= 0.56 and bottom_ratio <= 0.10
         )
         bottom_only_spill = (
-            spans_width
-            and rel_bottom >= 0.92
-            and rel_height <= 0.56
-            and top_ratio <= 0.10
+            spans_width and rel_bottom >= 0.92 and rel_height <= 0.56 and top_ratio <= 0.10
         )
         if top_only_spill or bottom_only_spill:
             return 0.34
@@ -627,72 +655,47 @@ class FrameAnalyzer:
             roof_score=roof_score,
         )
 
-    def _detection_masks(
-        self,
-        shape: tuple[int, ...],
-        detections: list[VehicleDetection] | None,
-    ) -> list[DetectionMask]:
-        if not detections:
-            return []
-
+    def _detection_regions(
+        self, shape: tuple[int, ...], detections: list[VehicleDetection] | None
+    ) -> list[DetectionRegion]:
         height, width = shape[:2]
-        masks: list[DetectionMask] = []
-        for detection in detections:
+        boxes: list[DetectionRegion] = []
+        for detection in detections or []:
             if detection.confidence < self.fusion_config.detection_min_confidence:
                 continue
             if detection.class_name.lower() not in VEHICLE_CLASS_NAMES:
                 continue
 
-            x1 = max(0, min(width - 1, int(round(detection.bbox.x1))))
-            y1 = max(0, min(height - 1, int(round(detection.bbox.y1))))
-            x2 = max(0, min(width - 1, int(round(detection.bbox.x2))))
-            y2 = max(0, min(height - 1, int(round(detection.bbox.y2))))
+            box = detection.bbox
+            x1, y1 = max(0, round(box.x1)), max(0, round(box.y1))
+            x2, y2 = min(width - 1, round(box.x2)), min(height - 1, round(box.y2))
             if x2 <= x1 or y2 <= y1:
                 continue
-
-            mask = np.zeros((height, width), dtype=np.uint8)
-            cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
-            pixels = int(cv2.countNonZero(mask))
-            if pixels == 0:
-                continue
-
-            masks.append(
-                DetectionMask(
-                    mask=mask,
-                    pixels=pixels,
-                    confidence=detection.confidence,
-                    anchor_points=self._detection_anchor_points(x1, y1, x2, y2),
+            # OpenCV rectangles include the last pixel. Store half-open slice bounds.
+            boxes.append(
+                DetectionRegion(
+                    x1,
+                    y1,
+                    x2 + 1,
+                    y2 + 1,
+                    (x2 - x1 + 1) * (y2 - y1 + 1),
+                    detection.confidence,
+                    self._detection_anchor_points(x1, y1, x2, y2),
                 )
             )
-        return masks
+        return boxes
 
     def _fuse_score(
-        self,
-        slot: ParkingSlot,
-        slot_mask: np.ndarray,
-        slot_pixels: int,
-        edge_score: float,
-        detection_masks: list[DetectionMask],
-    ) -> tuple[
-        float,
-        SlotDetectionMatch,
-        Literal["edge_only", "ai_occupied", "ai_suppressed", "ai_marginal"],
-    ]:
-        if slot_pixels == 0:
-            empty = SlotDetectionMatch(0.0, 0.0, 0.0, False)
-            return 0.0, empty, "ai_suppressed"
-
-        match = self._best_detection_match(slot, slot_mask, slot_pixels, detection_masks)
+        self, edge_score: float, match: SlotDetectionMatch
+    ) -> tuple[float, FusionSource]:
         if match.slot_coverage >= self.fusion_config.occupied_overlap_threshold:
-            return self._occupied_score(edge_score, match), match, "ai_occupied"
+            return self._occupied_score(edge_score, match), "ai_occupied"
 
         if match.slot_coverage < self.fusion_config.free_overlap_threshold:
-            return min(edge_score, self.fusion_config.no_detection_score_cap), match, "ai_suppressed"
+            return min(edge_score, self.fusion_config.no_detection_score_cap), "ai_suppressed"
 
         weight = self._smoothstep(
-            (
-                match.slot_coverage - self.fusion_config.free_overlap_threshold
-            )
+            (match.slot_coverage - self.fusion_config.free_overlap_threshold)
             / (
                 self.fusion_config.occupied_overlap_threshold
                 - self.fusion_config.free_overlap_threshold
@@ -707,28 +710,33 @@ class FrameAnalyzer:
         score = (1.0 - weight) * low_score + weight * high_score
         if self._is_probable_spillover(match):
             score = min(score, self.fusion_config.spillover_score_cap)
-        return score, match, "ai_marginal"
+        return score, "ai_marginal"
 
     def _best_detection_match(
-        self,
-        slot: ParkingSlot,
-        slot_mask: np.ndarray,
-        slot_pixels: int,
-        detection_masks: list[DetectionMask],
+        self, slot: ParkingSlot, region: SlotMaskRegion, boxes: list[DetectionRegion]
     ) -> SlotDetectionMatch:
         best = SlotDetectionMatch(0.0, 0.0, 0.0, False)
-        for detection_mask in detection_masks:
-            overlap_pixels = int(cv2.countNonZero(cv2.bitwise_and(detection_mask.mask, slot_mask)))
-            if overlap_pixels == 0:
+        for box in boxes:
+            # A rectangular detection is all foreground inside its bounds. Only
+            # touch the overlapping slice of this stall's mask, never a frame-sized mask.
+            left = max(0, box.left - region.x)
+            right = min(region.width, box.right - region.x)
+            if right <= left:
                 continue
-            slot_coverage = overlap_pixels / slot_pixels
-            bbox_coverage = overlap_pixels / detection_mask.pixels
-            center_inside_slot = self._detection_anchor_inside_slot(detection_mask, slot)
+            top = max(0, box.top - region.y)
+            bottom = min(region.height, box.bottom - region.y)
+            if bottom <= top:
+                continue
+            overlap = cv2.countNonZero(region.mask[top:bottom, left:right])
+            if not overlap:
+                continue
             candidate = SlotDetectionMatch(
-                slot_coverage=slot_coverage,
-                bbox_coverage=bbox_coverage,
-                confidence=detection_mask.confidence,
-                center_inside_slot=center_inside_slot,
+                slot_coverage=overlap / region.pixels,
+                bbox_coverage=overlap / box.pixels,
+                confidence=box.confidence,
+                center_inside_slot=any(
+                    point_in_polygon(point, slot.polygon) for point in box.anchor_points
+                ),
             )
             if self._match_strength(candidate) > self._match_strength(best):
                 best = candidate
@@ -740,9 +748,7 @@ class FrameAnalyzer:
             edge_score,
             match.confidence,
         )
-        if (
-            self._is_probable_spillover(match)
-        ):
+        if self._is_probable_spillover(match):
             return min(score, self.fusion_config.spillover_score_cap)
         return min(score, 1.0)
 
@@ -763,13 +769,6 @@ class FrameAnalyzer:
             Point(x=x1 + width * 0.35, y=center_y),
             Point(x=x1 + width * 0.65, y=center_y),
         )
-
-    def _detection_anchor_inside_slot(
-        self,
-        detection_mask: DetectionMask,
-        slot: ParkingSlot,
-    ) -> bool:
-        return any(point_in_polygon(point, slot.polygon) for point in detection_mask.anchor_points)
 
     def _is_probable_spillover(self, match: SlotDetectionMatch) -> bool:
         return (

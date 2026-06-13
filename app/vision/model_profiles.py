@@ -37,6 +37,17 @@ def recommended_model_profiles() -> list[ModelProfile]:
             ),
         ),
         ModelProfile(
+            id="slot-texture-v1",
+            purpose="Occupancy scoring for calibrated quadrilateral stalls",
+            model_family="Random forest on rectified texture and contrast features",
+            runtime="OpenCV RTrees",
+            target="CPU",
+            notes=(
+                "Opt in with SLOT_CLASSIFIER_PATH after validation on the target cameras. "
+                "Unsupported or off-frame geometry yields unknown."
+            ),
+        ),
+        ModelProfile(
             id="slot-fusion-temporal-hysteresis",
             purpose="Slot occupancy decision layer",
             model_family="Calibrated polygon fusion plus temporal hysteresis",

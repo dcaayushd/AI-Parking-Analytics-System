@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from app.ai_models.yolov8 import DetectorRuntime, VEHICLE_CLASS_IDS
+from app.ai_models.yolov8 import DetectorRuntime, VEHICLE_CLASS_IDS, load_yolo_model
 from app.models import BoundingBox, VehicleTrack
 
 
@@ -85,9 +85,7 @@ class ByteTrackVehicleTracker:
         if self._model is not None:
             return self._model
         try:
-            from ultralytics import YOLO  # type: ignore[attr-defined]
-
-            self._model = YOLO(self.runtime.model_path)
+            self._model = load_yolo_model(self.runtime.model_path)
             return self._model
         except Exception as exc:  # noqa: BLE001
             self._load_error = str(exc)

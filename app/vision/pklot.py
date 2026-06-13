@@ -5,6 +5,7 @@ from math import cos, radians, sin
 from pathlib import Path
 import re
 from statistics import median
+from typing import Any
 import xml.etree.ElementTree as ET
 
 import cv2
@@ -134,8 +135,10 @@ def camera_from_pklot_annotation(
 ) -> Camera:
     width, height = _image_dimensions(annotation.image_path)
     site = site_id or f"pklot-{annotation.lot_id.lower()}"
-    stream_uri = f"file://{annotation.image_path}" if annotation.image_path is not None else None
     reference_image_uri = _public_data_uri(annotation.image_path)
+    stream_uri = reference_image_uri
+    if reference_image_uri and reference_image_uri.startswith("/data/"):
+        stream_uri = f"file://{reference_image_uri.lstrip('/')}"
     return Camera(
         id=camera_id or f"pklot-{annotation.lot_id.lower()}-camera",
         name=f"PKLot {annotation.lot_id} Camera",
@@ -154,8 +157,8 @@ def layout_from_pklot_xml(
     *,
     camera_id: str | None = None,
     site_id: str | None = None,
-    source: dict | None = None,
-) -> dict:
+    source: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     annotation = parse_pklot_xml(xml_path)
     camera = camera_from_pklot_annotation(annotation, camera_id=camera_id, site_id=site_id)
     slots = slots_from_pklot_annotation(annotation, site_id=camera.site_id)
@@ -238,9 +241,7 @@ def _pucpr_visible_supplemental_slots(
 
     # Rows above the XML subset. These are visible in the camera image but absent
     # from the PKLot annotation, so they are analyzed using vision evidence.
-    add_candidates(
-        _shifted_full_row(rows[0], camera, left_count=7, right_count=4, y_offset=-176)
-    )
+    add_candidates(_shifted_full_row(rows[0], camera, left_count=7, right_count=4, y_offset=-176))
     add_candidates(_shifted_full_row(rows[0], camera, left_count=7, right_count=4, y_offset=-92))
 
     # Lateral row extensions for the annotated rows.
@@ -252,9 +253,7 @@ def _pucpr_visible_supplemental_slots(
 
     # Visitor spaces along the bottom edge are visible in the camera image but
     # outside the original 100-space XML subset.
-    add_candidates(
-        _shifted_full_row(rows[4], camera, left_count=0, right_count=6, y_offset=138)
-    )
+    add_candidates(_shifted_full_row(rows[4], camera, left_count=0, right_count=6, y_offset=138))
 
     visible_candidates = [
         slot
@@ -380,8 +379,7 @@ def _shifted_full_row(
     virtual_slots.extend((slot, 0.0) for slot in source_row)
     virtual_slots.extend((last, spacing * index) for index in range(1, right_count + 1))
     return [
-        _translated_slot(slot, camera, dx=x_offset, dy=y_offset)
-        for slot, x_offset in virtual_slots
+        _translated_slot(slot, camera, dx=x_offset, dy=y_offset) for slot, x_offset in virtual_slots
     ]
 
 
