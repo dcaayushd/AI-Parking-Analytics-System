@@ -34,6 +34,10 @@ frontend = [
   "pandas>=2.2",
   "plotly>=5.22"
 ]
+train = [
+  "torch>=2.6",
+  "onnx>=1.16"
+]
 ai = [
   "ultralytics>=8.3",
   "torch>=2.3"

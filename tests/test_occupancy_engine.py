@@ -75,3 +75,17 @@ def test_ambiguous_score_cannot_inherit_confidence() -> None:
     for invalid in (float("nan"), float("inf"), float("-inf")):
         assert engine.update(observation(invalid)).state == SlotState.unknown
         assert engine.update(observation(1.0, quality=invalid)).state == SlotState.unknown
+
+
+def test_confirmed_video_occupancy_needs_consecutive_usable_samples() -> None:
+    engine = OccupancyEngine()
+    strong = observation(0.99)
+    strong.confirmation_stream_id = "first"
+    assert engine.update(strong).state == SlotState.maybe_occupied
+    assert engine.update(observation(1, quality=0.2)).state == SlotState.unknown
+    assert engine.update(strong).state == SlotState.maybe_occupied
+    strong.confirmation_stream_id = "second"
+    assert engine.update(strong).state == SlotState.maybe_occupied
+    assert engine.update(strong).state == SlotState.occupied
+    assert engine.update(strong).state == SlotState.occupied
+    assert engine.update(observation(0.01)).state == SlotState.free

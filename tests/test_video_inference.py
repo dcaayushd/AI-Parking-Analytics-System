@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import cv2
@@ -119,3 +120,67 @@ def test_image_video_and_stream_share_quality_and_detector_rules(
     assert image.illegal_parking == []
     assert "calibrated-edge-fallback" in image.slot_states[0].model_version
     assert image.trace_id == image.slot_states[0].trace_id
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize("segments", [(5,), (4, 1)])
+def test_video_classifier_waits_for_confirmation_before_counting_an_arrival(
+    monkeypatch: pytest.MonkeyPatch,
+    live: bool,
+    segments: tuple[int, ...],
+) -> None:
+    from app.config import settings
+    from app.vision.frame_analyzer import FrameAnalyzer
+    from app.vision.slot_classifier import SlotClassifier
+
+    # A one-frame intrusion, then an actual arrival. All occupied scores exceed
+    # the normal strong-enter threshold. Exercise both video entry points.
+    signals = iter((0.02, 0.99, 0.02, 0.99, 0.98))
+    frame = np.random.default_rng(9).integers(0, 256, (110, 140, 3), dtype=np.uint8)
+
+    class Classifier(SlotClassifier):
+        def predict(self, frame: np.ndarray, slots: Sequence[ParkingSlot]) -> list[float | None]:
+            return [next(signals)]
+
+    class Capture:
+        def __init__(self, source: str) -> None:
+            pass
+
+        def isOpened(self) -> bool:
+            return True
+
+        def get(self, prop: int) -> float:
+            return 25.0
+
+        def read(self) -> tuple[bool, np.ndarray]:
+            return True, frame
+
+        def release(self) -> None:
+            pass
+
+    monkeypatch.setattr(settings, "slot_classifier_path", None)
+    monkeypatch.setattr(cv2, "VideoCapture", Capture)
+    service = video_service()
+    analyzer = FrameAnalyzer(classifier=Classifier("test-cnn", frozenset()))
+    if live:
+        processor = VideoProcessor(service, analyzer=analyzer, detector=SequenceDetector())
+        for frames in segments:
+            processor.process_stream(
+                "cam", VideoProcessingConfig("cam", sample_every=1, max_frames=frames)
+            )
+    else:
+        pipeline = VisionPipeline(service.repository, service, detector=SequenceDetector())
+        pipeline.frame_analyzer = analyzer
+        for frames in segments:
+            pipeline.analyze_video(Path("test.mp4"), "cam", 1, frames, write_overlay=False)
+    events = [e for e in service.event_snapshot() if e.event_type != "unknown"]
+    if len(segments) > 1:
+        # The same camera and filename do not make separate clips consecutive.
+        assert not events
+        assert service.list_states()[0].state == OccupancyState.unknown
+        return
+    assert [e.event_type for e in events] == ["arrival"]
+    assert events[0].frame_id and events[0].frame_id.endswith("frame-5")
+    assert events[0].model_version == "test-cnn"
+    assert events[0].evidence.confirmation_stream_id
+    assert events[0].evidence.occupancy_score == 0.98

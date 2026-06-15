@@ -91,3 +91,25 @@ def test_invalid_and_offscreen_geometry_never_produces_a_free_signal() -> None:
             score = analyzer.analyze(frame, [slot], detections).scores[0]
             assert score.quality_score == 0
             assert score.occupancy_score == 0.5
+
+
+def test_quality_matches_double_precision_on_dark_blurred_and_high_contrast_frames() -> None:
+    analyzer = FrameAnalyzer()
+    rng = np.random.default_rng(11)
+    noise = rng.integers(0, 256, (359, 641, 3), dtype=np.uint8)
+    checkerboard = np.zeros_like(noise)
+    checkerboard[::2, 1::2] = 255
+    checkerboard[1::2, ::2] = 255
+    for frame in [
+        noise,
+        noise // 25,
+        np.zeros_like(noise),
+        np.full_like(noise, 255),
+        checkerboard,
+        cv2.GaussianBlur(noise, (5, 5), 1.5),
+    ]:
+        quality = analyzer.quality(frame)
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        assert quality.blur_score == round(min(variance / 240, 1.0), 4)
+        assert quality.brightness_score == round(1.0 - abs(gray.mean() / 255 - 0.5) * 1.4, 4)

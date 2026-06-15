@@ -239,6 +239,7 @@ class SlotObservationInput(BaseModel):
     detection_overlap: float | None = Field(default=None, ge=0.0, le=1.0)
     detection_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     fusion_source: FusionSource | None = None
+    confirmation_stream_id: str | None = Field(default=None, min_length=1, max_length=128)
     evidence_uri: str | None = None
     observed_at: AwareDatetime | None = None
 

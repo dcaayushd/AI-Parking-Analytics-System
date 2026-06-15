@@ -251,6 +251,7 @@ class ParkingService:
                     occupancy_score=observation.occupancy_score,
                     quality_score=observation.quality_score,
                     observed_at=observed_at,
+                    confirmation_stream_id=observation.confirmation_stream_id,
                 )
             )
             next_state = STATE_MAP[state_record.state]

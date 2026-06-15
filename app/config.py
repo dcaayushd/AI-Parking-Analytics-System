@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     postgres_url: str = "postgresql+psycopg://parking:parking@localhost:5432/parking"
     redis_url: str = "redis://localhost:6379/0"
     evidence_bucket: str = "parking-evidence"
-    vision_config_version: str = Field(default="occupancy-v2", min_length=1)
+    vision_config_version: str = Field(default="occupancy-v3", min_length=1)
     default_model_version: str = "vision-ensemble-prod-v1"
     event_debounce_seconds: float = 3.0
     occupancy_enter_threshold: float = 0.65

@@ -18,6 +18,7 @@ class SlotObservation:
     occupancy_score: float
     quality_score: float
     observed_at: datetime
+    confirmation_stream_id: str | None = None
 
 
 @dataclass
@@ -30,6 +31,7 @@ class SlotStateRecord:
     occupied_streak: int = 0
     free_streak: int = 0
     unknown_streak: int = 0
+    confirmation_stream_id: str | None = None
 
 
 class OccupancyEngine:
@@ -59,6 +61,9 @@ class OccupancyEngine:
 
     def update(self, observation: SlotObservation) -> SlotStateRecord:
         previous = self._states.get(observation.slot_id)
+        # Two uploads, reconnects or unrelated still images cannot form one streak.
+        if previous and previous.confirmation_stream_id != observation.confirmation_stream_id:
+            previous = None
         score = min(max(observation.occupancy_score, 0.0), 1.0)
         quality = min(max(observation.quality_score, 0.0), 1.0)
         if (
@@ -75,6 +80,7 @@ class OccupancyEngine:
                 confidence=0.0,
                 smoothed_score=0.5,
                 unknown_streak=1 + (previous.unknown_streak if previous else 0),
+                confirmation_stream_id=observation.confirmation_stream_id,
             )
             self._states[observation.slot_id] = record
             return record
@@ -88,7 +94,15 @@ class OccupancyEngine:
             occupied_signal,
         )
         free_streak = self._streak(previous.free_streak if previous is not None else 0, free_signal)
-        if previous is None:
+        if (
+            observation.confirmation_stream_id is not None
+            and occupied_signal
+            and occupied_streak < self.transition_frames
+            and (previous is None or previous.state != SlotState.occupied)
+        ):
+            # A passing vehicle can fill a stall crop for a single video frame.
+            state = SlotState.maybe_occupied
+        elif previous is None:
             state = self._state_from_score(score)
         elif occupied_signal:
             if (
@@ -120,6 +134,7 @@ class OccupancyEngine:
             smoothed_score=smoothed_score,
             occupied_streak=occupied_streak,
             free_streak=free_streak,
+            confirmation_stream_id=observation.confirmation_stream_id,
         )
         self._states[observation.slot_id] = record
         return record

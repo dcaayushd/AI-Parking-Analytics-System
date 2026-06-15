@@ -37,6 +37,41 @@ def recommended_model_profiles() -> list[ModelProfile]:
             ),
         ),
         ModelProfile(
+            id="slot-cnn-v4",
+            purpose="Check whether a vehicle is in the target stall or crossing its edge",
+            model_family="Two-view CNN with a corner occlusion check",
+            runtime="OpenCV DNN",
+            target="CPU",
+            notes=(
+                "Check borderline occupied calls for dependence on a single corner. "
+                "Unstable calls become unknown. Validate each camera before enabling."
+            ),
+        ),
+        ModelProfile(
+            id="slot-cnn-v3",
+            purpose="Distinguish parked vehicles from neighboring vehicles at stall boundaries",
+            model_family="Two convolutional networks with selective wider context",
+            runtime="OpenCV DNN",
+            target="CPU",
+            notes=(
+                "Validate on the target camera before setting SLOT_CLASSIFIER_PATH. "
+                "Conflicting views or invalid geometry yield unknown. Video arrivals "
+                "require consecutive occupied samples."
+            ),
+        ),
+        ModelProfile(
+            id="slot-cnn-v2",
+            purpose="High-precision occupancy scoring for calibrated quadrilateral stalls",
+            model_family="Convolutional network with selective mirrored views",
+            runtime="OpenCV DNN",
+            target="CPU",
+            notes=(
+                "Validate on the target camera before setting SLOT_CLASSIFIER_PATH. "
+                "Blank or ambiguous stalls return unknown. Video arrivals require "
+                "consecutive occupied samples."
+            ),
+        ),
+        ModelProfile(
             id="slot-texture-v1",
             purpose="Occupancy scoring for calibrated quadrilateral stalls",
             model_family="Random forest on rectified texture and contrast features",

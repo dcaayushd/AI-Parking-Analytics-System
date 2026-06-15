@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from uuid import uuid4
 
 import cv2
 import numpy as np
@@ -66,6 +67,7 @@ class VideoProcessor:
         should_stop: Callable[[], bool] | None = None,
         submit_observations: ObservationSubmitter | None = None,
     ) -> VideoProcessingResult:
+        stream_id = f"stream-{uuid4().hex}"
         slots = (
             config.slots_override
             if config.slots_override is not None
@@ -115,7 +117,9 @@ class VideoProcessor:
                         camera_id=config.camera_id,
                         frame_id=f"frame-{frames_read}",
                         model_version=config.model_version or analysis.model_version,
-                        observations=[score.observation() for score in analysis.scores],
+                        observations=[
+                            score.observation(stream_id=stream_id) for score in analysis.scores
+                        ],
                         blur_score=analysis.quality.blur_score,
                         brightness_score=analysis.quality.brightness_score,
                     )

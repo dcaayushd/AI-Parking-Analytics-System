@@ -5,9 +5,12 @@ parking-lot images, videos, and camera streams into slot-level occupancy, audita
 analytics, evidence, and operator-facing dashboards.
 
 The local PUCPR demo has 100 annotated stalls and 111 supplemental polygons.
-The standard path combines YOLO vehicle detections with OpenCV slot scoring. An optional
-CPU random forest scores calibrated stalls directly. See the [training guide and measured
-results](evaluation/README.md) for accuracy, known failure cases, and deployment checks.
+The standard path combines YOLO vehicle detections with OpenCV slot scoring. For calibrated
+stalls, the optional `slot-cnn-v3` model scores rectified crops on the CPU. It checks
+uncertain stalls with mirrored images and a wider view of neighboring spaces. If those
+views disagree, the stall stays unknown. An optional corner
+check can flag calls that rely on one edge. The single CNN and forest remain supported.
+See the [training guide and measured results](evaluation/README.md) before enabling a model.
 
 ## Contents
 
@@ -281,7 +284,8 @@ data/
 
 evaluation/
   golden_dataset.json      Golden evaluation inputs
-  offline_eval.py          Offline evaluation runner
+  train_slot_classifier.py Train the CPU slot classifiers on PKLot
+  offline_eval.py          Compare classifiers on matching frames and stalls
   online_monitor.py        Runtime monitoring skeleton
 
 observability/             Generic trace, feedback, cost tracking
@@ -347,6 +351,21 @@ The app boots from `data/index_config/pklot-sample-layout.json` when it exists. 
 dataset page lists the license as unknown, so verify rights before redistribution or training.
 
 For a faster manifest smoke test, pass a small `--max-files` value to the downloader.
+
+### Optional calibrated slot model
+
+With the full dataset indexed, train and validate the two-view model from the repository root.
+Training uses PyTorch and ONNX. Serving uses the regular OpenCV installation.
+
+```bash
+python3 -m pip install -e ".[train]"
+python3 -m evaluation.train_slot_classifier --model multiscale
+python3 -m evaluation.offline_eval --classifier models/slot-multiscale.yml
+```
+
+After validating the model on your cameras, set `SLOT_CLASSIFIER_PATH=models/slot-multiscale.yml`
+in the server environment. The model file stays local. A fresh checkout needs training
+or a provisioned artifact.
 
 ### 4. Initialize the database schema
 
@@ -595,8 +614,8 @@ or a local `.env` file.
 | `BOOTSTRAP_LAYOUT_PATH` | `data/index_config/pklot-sample-layout.json` | Startup layout |
 | `PKLOT_DATASET_DIR` | `data/external/kaggle/blanderbuss-parking-lot-dataset` | PKLot root |
 | `YOLO_MODEL_PATH` | `yolov8n.pt` | Local weights, provisioned separately |
-| `SLOT_CLASSIFIER_PATH` | unset | Path to a trained OpenCV slot forest |
-| `VISION_CONFIG_VERSION` | `occupancy-v2` | Event provenance, bump when changing site settings |
+| `SLOT_CLASSIFIER_PATH` | unset | Path to an OpenCV slot CNN or forest artifact |
+| `VISION_CONFIG_VERSION` | `occupancy-v3` | Event provenance, bump when changing site settings |
 | `YOLO_CONFIDENCE` | `0.35` | Detector confidence threshold |
 | `YOLO_IOU` | `0.5` | Detector NMS IoU |
 | `INFERENCE_DEVICE` | `cpu` | `cpu`, `cuda`, or compatible runtime target |
@@ -678,7 +697,10 @@ any state -> unknown when quality is degraded or evidence is insufficient
 ```
 
 After initialization, a moderate change needs two consecutive valid observations. Strong
-scores (at least 0.85 or at most 0.15 by default) can switch immediately. Ambiguous observations
+scores (at least 0.85 or at most 0.15 by default) can switch immediately, with one exception.
+In video and live capture, a slot classifier needs two consecutive occupied samples to
+confirm occupancy. Only samples from the same upload or capture session count toward
+that confirmation. One passing vehicle in a single sample cannot trigger an arrival. Still images can produce an immediate decision. Ambiguous observations
 appear as `unknown`. Quality below 0.35 clears both streaks. Recovery to the same confirmed
 state preserves dwell time. A confirmed change across an uncertain interval emits one transition.
 

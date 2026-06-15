@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -222,3 +223,147 @@ def test_configured_classifier_uses_pixels_in_the_api(
         assert states["PUCPR-2"]["state"] == "occupied"
         assert states["PUCPR-2"]["model_version"] == classifier.version
         assert api.get(result.json()["overlay_uri"]).status_code == 200
+
+
+def test_accuracy_and_recall_gates_cannot_be_met_by_abstaining() -> None:
+    from evaluation.offline_eval import check_gates
+
+    results = Counts(true_occupied=8, true_free=7, unknown_free=3, unknown_occupied=2)
+    metrics = results.metrics()
+    assert metrics["strict_accuracy"] == metrics["decision_coverage"] == 0.75
+    assert metrics["occupancy_precision"] == 1.0
+    assert metrics["occupancy_recall"] == 0.8
+    assert check_gates(
+        metrics,
+        {
+            "strict_accuracy": 0.9,
+            "occupancy_precision": 0.99,
+            "occupancy_recall": 0.9,
+            "false_occupied_rate": 0.001,
+        },
+    ) == ["strict_accuracy", "occupancy_recall"]
+    assert Counts().metrics()["strict_accuracy"] is None
+
+
+@pytest.mark.parametrize("kind", ["cnn", "multiscale", "robust"])
+def test_cnn_export_and_serving_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("onnx")
+    from app.vision.slot_classifier import CNN_VERSION, MULTISCALE_VERSION, ROBUST_VERSION, SlotCNN
+
+    source = manifest(tmp_path)
+    training = select_samples(source, "train")
+    path = tmp_path / "slot-cnn.yml"
+    model = train(training, path, model=kind, device="cpu")
+    assert isinstance(model, SlotCNN)
+    expected_version = {
+        "cnn": CNN_VERSION,
+        "multiscale": MULTISCALE_VERSION,
+        "robust": ROBUST_VERSION,
+    }[kind]
+    assert model.version.startswith(f"{expected_version}:")
+    assert (model.wide is not None) == (kind != "cnn")
+    assert (model.occlusion is not None) == (kind == "robust")
+    assert model.training_days == {sample.camera_day for sample in training}
+    assert path.is_file()
+    with pytest.raises(ValueError, match="already exists"):
+        train(training, path, model=kind)
+    monkeypatch.setattr(settings, "slot_classifier_path", str(path))
+    analyzer = FrameAnalyzer.from_settings()
+    with pytest.raises(ValueError, match="training days"):
+        evaluate(training, analyzer)
+    sample = select_samples(source, "test")[0]
+    frame, annotation = sample.read()
+    slots = slots_from_pklot_annotation(annotation)
+    analysis = analyzer.analyze(frame, slots)
+    assert analysis.model_version == model.version
+    assert analysis.scores[1].quality_score > 0.35
+    assert analysis.scores[1].fusion_source == "slot_classifier"
+
+    # The same OpenCV Net services multiple request threads with different batch sizes.
+    patches = np.random.default_rng(1).integers(0, 256, (17, 32, 32, 3), dtype=np.uint8)
+    batches = [patches[:n] for n in (1, 9, 17, 2)] * 3
+    expected = [model.close.logits(batch) for batch in batches]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for actual, serial in zip(pool.map(model.close.logits, batches), expected, strict=True):
+            np.testing.assert_allclose(actual, serial, atol=1e-5)
+
+    sample.xml.write_text(sample.xml.read_text().replace('occupied="1"', 'occupied="0"'))
+    frame, annotation = sample.read()
+    assert analyzer.analyze(frame, slots_from_pklot_annotation(annotation)) == analysis
+    report = evaluate([sample], analyzer)
+    assert report["by_camera_day"][sample.camera_day] == report["metrics"]
+    assert report["metrics"]["unlabeled"] == 1
+
+
+def test_occlusion_masks_hide_only_corners_and_preserve_target_center() -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("onnx")
+    from evaluation.slot_cnn import _corner_masks
+
+    masks = _corner_masks("cpu").numpy()
+    assert masks.shape == (48, 1, 32, 32)
+    assert masks.min() == 0 and masks.max() == 1
+    assert not masks[:, :, 13:19, 13:19].any()
+    assert np.all(masks.mean(axis=(1, 2, 3)) < 1 / 3)
+    corners = masks[:, 0, (0, 0, -1, -1), (0, -1, -1, 0)]
+    assert (corners.max(axis=1) == 1).all()
+    assert not (corners[:, :2] * corners[:, 2:]).any()
+
+
+def test_export_mismatch_in_second_view_does_not_publish_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("onnx")
+    from dataclasses import replace
+
+    from evaluation import slot_cnn
+
+    def export_mismatched_context(
+        patches: np.ndarray, labels: np.ndarray, device: str, *, wide: bool = False
+    ) -> slot_cnn.Export:
+        artifact = slot_cnn._export(slot_cnn._network(wide=wide), patches)
+        if wide:
+            return replace(artifact, reference_logits=artifact.reference_logits + 1)
+        return artifact
+
+    monkeypatch.setattr(slot_cnn, "train_network", export_mismatched_context)
+    output = tmp_path / "models" / "candidate.yml"
+    with pytest.raises(ValueError, match="context classifier disagrees"):
+        train(select_samples(manifest(tmp_path), "train"), output, model="multiscale")
+    assert not list(output.parent.iterdir())
+
+
+def test_paired_report_splits_corrected_deferred_and_new_errors(tmp_path: Path) -> None:
+    from evaluation.offline_eval import ErrorChanges
+
+    changes = ErrorChanges()
+    for previous, current in [
+        (SlotState.occupied, SlotState.free),
+        (SlotState.occupied, SlotState.occupied),
+        (SlotState.occupied, SlotState.maybe_free),
+        (SlotState.occupied, SlotState.unknown),
+        (SlotState.free, SlotState.occupied),
+        (SlotState.maybe_occupied, SlotState.occupied),
+        (SlotState.free, SlotState.unknown),
+    ]:
+        changes.add(previous, current, error=SlotState.occupied)
+    assert changes == ErrorChanges(corrected=1, deferred=2, persistent=1, introduced=2)
+    assert changes.relative_reduction() == 0.25
+    assert ErrorChanges(corrected=99, persistent=1).relative_reduction() == 0.99
+    assert ErrorChanges(persistent=1, introduced=1).relative_reduction() == -1.0
+
+    source = manifest(tmp_path)
+    model = train(select_samples(source, "train") * 20, tmp_path / "model.yml")
+    samples = select_samples(source, "test")
+    report = evaluate(samples, FrameAnalyzer(classifier=model), baseline=model)
+    assert report["comparison"]["baseline_version"] == model.version
+    assert report["comparison"]["baseline_metrics"] == report["metrics"]
+    assert not any(report["comparison"]["false_occupied"].values())
+    assert not any(report["comparison"]["false_free"].values())
+    assert report["comparison"]["false_occupied_reduction"] is None
+    with pytest.raises(ValueError, match="training days"):
+        evaluate(select_samples(source, "train"), FrameAnalyzer(), baseline=model)

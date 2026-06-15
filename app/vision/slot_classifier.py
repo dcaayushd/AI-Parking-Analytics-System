@@ -6,47 +6,36 @@ training and serving. Neither a file name nor the identity of a stall is a featu
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 
 import cv2
 import numpy as np
 
 from app.models import ParkingSlot
+from app.vision.slot_patches import SIZE, SLOT_MARGIN, WIDE_MARGIN, corner_views, slot_patches
 
 FEATURE_VERSION = "slot-texture-v1"
 FEATURE_COUNT = 48
-_DESTINATION = np.array([[0, 0], [31, 0], [31, 31], [0, 31]], dtype=np.float32)
+CNN_VERSION = "slot-cnn-v2"
+MULTISCALE_VERSION = "slot-cnn-v3"
+ROBUST_VERSION = "slot-cnn-v4"
+CNN_SCHEMAS = (CNN_VERSION, MULTISCALE_VERSION, ROBUST_VERSION)
+# Validation favored the tighter crop, where the target occupies more pixels.
+CONTEXT_WEIGHT = 0.4
+REVIEW_RADIUS = 5.0
 
 
 def slot_features(frame: np.ndarray, slots: Sequence[ParkingSlot]) -> tuple[list[int], np.ndarray]:
     """Return the original indices and features of usable, fully visible stalls."""
-    height, width = frame.shape[:2]
-    patches = np.empty((len(slots), 32, 32, 3), dtype=np.uint8)
-    indices: list[int] = []
-    for index, slot in enumerate(slots):
-        if len(slot.polygon.points) != 4:
-            continue
-        points = np.array([(p.x, p.y) for p in slot.polygon.points], dtype=np.float32)
-        if (
-            not np.isfinite(points).all()
-            or points.min() < 0
-            or points[:, 0].max() > width
-            or points[:, 1].max() > height
-        ):
-            continue
-        # Layouts can use width and height as the outer image boundaries.
-        np.minimum(points, (width - 1, height - 1), out=points)
-        if not cv2.isContourConvex(points) or min(cv2.minAreaRect(points)[1]) < 5:
-            continue
-        transform = cv2.getPerspectiveTransform(points, _DESTINATION)
-        cv2.warpPerspective(frame, transform, (32, 32), dst=patches[len(indices)])
-        indices.append(index)
+    indices, patches = slot_patches(frame, slots)
     if not indices:
         return [], np.empty((0, FEATURE_COUNT), dtype=np.float32)
-    return indices, _texture_features(patches[: len(indices)])
+    return indices, _texture_features(patches)
 
 
 def _texture_features(patches: np.ndarray) -> np.ndarray:
@@ -85,22 +74,32 @@ def _texture_features(patches: np.ndarray) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class SlotClassifier:
-    forest: cv2.ml.RTrees
+class SlotClassifier(ABC):
     version: str
     training_days: frozenset[str]
 
-    @classmethod
-    def load(cls, path: Path) -> SlotClassifier:
+    @abstractmethod
+    def predict(self, frame: np.ndarray, slots: Sequence[ParkingSlot]) -> list[float | None]:
+        """Map each slot to an occupancy score or None if it cannot be scored."""
+
+    @staticmethod
+    def load(path: Path) -> SlotClassifier:
         if not path.is_file():
             raise ValueError(f"Slot classifier does not exist: {path}")
+        digest = sha256(path.read_bytes()).hexdigest()[:16]
         try:
             storage = cv2.FileStorage(str(path), cv2.FILE_STORAGE_READ)
             try:
-                if storage.getNode("features").string() != FEATURE_VERSION:
+                schema = storage.getNode("features").string()
+                if schema != FEATURE_VERSION and schema not in CNN_SCHEMAS:
                     raise ValueError(f"Incompatible slot feature schema in {path}")
+                version = f"{schema}:{digest}"
                 days = storage.getNode("training_days")
                 training_days = frozenset(days.at(i).string() for i in range(days.size()))
+                if not training_days or "" in training_days:
+                    raise ValueError(f"Missing training days in {path}")
+                if schema in CNN_SCHEMAS:
+                    return SlotCNN.from_storage(storage, version, training_days, schema)
                 forest = cv2.ml.RTrees.create()
                 forest.read(storage.getNode("model"))
             finally:
@@ -108,14 +107,17 @@ class SlotClassifier:
         except (cv2.error, SystemError) as exc:
             raise ValueError(f"Could not read slot classifier: {path}") from exc
         if (
-            not training_days
-            or not forest.isTrained()
+            not forest.isTrained()
             or not forest.isClassifier()
             or forest.getVarCount() != FEATURE_COUNT
         ):
             raise ValueError(f"Invalid slot classifier: {path}")
-        digest = sha256(path.read_bytes()).hexdigest()[:16]
-        return cls(forest, f"{FEATURE_VERSION}:{digest}", training_days)
+        return _SlotForest(version, training_days, forest)
+
+
+@dataclass(frozen=True)
+class _SlotForest(SlotClassifier):
+    forest: cv2.ml.RTrees
 
     def predict(self, frame: np.ndarray, slots: Sequence[ParkingSlot]) -> list[float | None]:
         """Return the fraction of trees voting occupied, or None for invalid geometry."""
@@ -128,4 +130,142 @@ class SlotClassifier:
                 raise ValueError("Expected slot classifier labels 0 (free) and 1 (occupied)")
             for index, (free, occupied) in zip(indices, votes[1:], strict=True):
                 scores[index] = float(occupied / (occupied + free))
+        return scores
+
+
+@dataclass(frozen=True)
+class SlotNetwork:
+    """One independent OpenCV DNN and its mutable inference buffers."""
+
+    net: cv2.dnn.Net
+    _lock: Lock = field(default_factory=Lock, init=False, repr=False, compare=False)
+
+    @classmethod
+    def read(cls, storage: cv2.FileStorage, key: str) -> SlotNetwork:
+        buf = storage.getNode(key).mat()
+        if buf is None or buf.dtype != np.uint8 or buf.size == 0:
+            raise ValueError(f"Missing ONNX network: {key}")
+        network = cls(cv2.dnn.readNetFromONNX(np.asarray(buf, dtype=np.uint8).ravel()))
+        # Check input, output and dynamic batch before serving frames.
+        probe = network.logits(np.zeros((2, SIZE, SIZE, 3), dtype=np.uint8))
+        if not np.isfinite(probe).all():
+            raise ValueError("Invalid network output")
+        return network
+
+    def logits(self, patches: np.ndarray) -> np.ndarray:
+        blob = np.ascontiguousarray(patches.transpose(0, 3, 1, 2), dtype=np.float32)
+        blob /= 127.5
+        blob -= 1
+        # A Net has mutable input/output buffers, even across different requests.
+        with self._lock:
+            self.net.setInput(blob)
+            output = self.net.forward().copy()
+        if output.shape != (len(patches), 1):
+            raise ValueError("Expected a single occupancy logit per slot")
+        return output[:, 0]
+
+    def review(self, patches: np.ndarray, center: float) -> tuple[np.ndarray, np.ndarray]:
+        """Average mirrored views near the decision boundary, skipping easy cases."""
+        logits = self.logits(patches)
+        review = np.abs(logits - center) < REVIEW_RADIUS
+        if review.any():
+            crops = patches[review]
+            views = np.concatenate((crops[:, ::-1], crops[:, :, ::-1], crops[:, ::-1, ::-1]))
+            extra = self.logits(views).reshape(3, -1)
+            logits[review] = (logits[review] + extra.sum(axis=0)) * 0.25
+        return logits, np.flatnonzero(review)
+
+
+@dataclass(frozen=True)
+class SlotCNN(SlotClassifier):
+    """Score calibrated stalls without importing PyTorch in the service."""
+
+    close: SlotNetwork
+    logit_center: float
+    logit_scale: float
+    wide: SlotNetwork | None = None
+    occlusion: SlotNetwork | None = None
+
+    @classmethod
+    def from_storage(
+        cls, storage: cv2.FileStorage, version: str, days: frozenset[str], schema: str
+    ) -> SlotCNN:
+        center = storage.getNode("logit_center")
+        scale = storage.getNode("logit_scale")
+        if (
+            not center.isReal()
+            or not scale.isReal()
+            or not np.isfinite([center.real(), scale.real()]).all()
+            or scale.real() <= 0
+        ):
+            raise ValueError("Invalid slot decision parameters")
+        if (
+            schema == ROBUST_VERSION
+            and storage.getNode("occlusion_check").string() != "reflect-corners"
+        ):
+            raise ValueError("Invalid occlusion check")
+        wide = SlotNetwork.read(storage, "context_onnx") if schema != CNN_VERSION else None
+        occlusion = (
+            SlotNetwork.read(storage, "occlusion_onnx") if schema == ROBUST_VERSION else None
+        )
+        return cls(
+            version,
+            days,
+            SlotNetwork.read(storage, "onnx"),
+            center.real(),
+            scale.real(),
+            wide,
+            occlusion,
+        )
+
+    def _score_batch(
+        self, frame: np.ndarray, slots: Sequence[ParkingSlot], patches: np.ndarray
+    ) -> np.ndarray:
+        logits, review = self.close.review(patches, self.logit_center)
+        if self.wide is None or not len(review):
+            return logits
+
+        uncertain = [slots[i] for i in review]
+        valid, wider = slot_patches(frame, uncertain, margin=WIDE_MARGIN)
+        # A singularity in the expanded crop invalidates only its own decision.
+        selected = review[valid]
+        first = logits[selected]
+        logits[review] = np.nan
+        if valid:
+            wide, _ = self.wide.review(wider, self.logit_center)
+            agree = (first - self.logit_center) * (wide - self.logit_center) >= 0
+            fused = (1.0 - CONTEXT_WEIGHT) * first + CONTEXT_WEIGHT * wide
+            logits[selected] = np.where(agree, fused, np.nan)
+        if self.occlusion is not None:
+            # A neighboring vehicle can dominate one corner of an empty stall.
+            # Synthetic views may veto a positive, never create a new decision.
+            positive = selected[logits[selected] > self.logit_center]
+            if len(positive):
+                views = corner_views(patches[positive])
+                checks = self.occlusion.logits(views).reshape(4, -1)
+                unstable = ~np.isfinite(checks) | (checks < self.logit_center - REVIEW_RADIUS)
+                logits[positive[unstable.any(axis=0)]] = np.nan
+        return logits
+
+    def predict(self, frame: np.ndarray, slots: Sequence[ParkingSlot]) -> list[float | None]:
+        indices, patches = slot_patches(frame, slots, margin=SLOT_MARGIN)
+        scores: list[float | None] = [None] * len(slots)
+        if not indices:
+            return scores
+        # A blank or clipped stall can be surrounded by a sharp, well-lit scene.
+        # Test only the stall interior so nearby paint or vehicles cannot mask it.
+        gray = cv2.cvtColor(patches.reshape(-1, SIZE, 3), cv2.COLOR_BGR2GRAY)
+        core = slice(SLOT_MARGIN, -SLOT_MARGIN)
+        visible = np.ptp(gray.reshape(-1, SIZE, SIZE)[:, core, core], axis=(1, 2)) >= 5
+        rows = np.flatnonzero(visible)
+        # Bound activation memory, including up to four corner views per crop.
+        for start in range(0, len(rows), 64):
+            batch = rows[start : start + 64]
+            batch_slots = [slots[indices[row]] for row in batch]
+            logits = self._score_batch(frame, batch_slots, patches[batch])
+            adjusted = (logits - self.logit_center) / self.logit_scale
+            values = 1.0 / (1.0 + np.exp(-np.clip(adjusted, -40, 40)))
+            for i, row in enumerate(batch):
+                if np.isfinite(logits[i]):
+                    scores[indices[row]] = float(values[i])
         return scores

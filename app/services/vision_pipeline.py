@@ -178,6 +178,7 @@ class VisionPipeline:
                         camera_id,
                         f"{video_path.name}:frame-{frames_read}",
                         trace_id,
+                        streaming=True,
                     )
                     events.extend(response.events)
                     states_by_slot = {state.slot_id: state for state in response.states}
@@ -265,6 +266,7 @@ class VisionPipeline:
         *,
         annotation: PKLotAnnotation | None = None,
         is_reference: bool = False,
+        streaming: bool = False,
     ) -> ObservationBatchResponse:
         # Label replay is only requested for a local demonstration. Uploaded
         # filenames are never used to discover annotations.
@@ -298,7 +300,8 @@ class VisionPipeline:
             detections if self.detector.load_error is None else None,
             self.detector.model_version,
         )
-        observations.extend(score.observation() for score in analysis.scores)
+        stream_id = trace_id if streaming else None
+        observations.extend(score.observation(stream_id=stream_id) for score in analysis.scores)
         model_version = analysis.model_version
         if annotation is not None:
             model_version = f"pklot-xml:{annotation.xml_path.name}"

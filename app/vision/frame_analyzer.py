@@ -44,7 +44,7 @@ class SlotScore:
     detection_confidence: float = 0.0
     fusion_source: FusionSource = "edge_only"
 
-    def observation(self) -> SlotObservationInput:
+    def observation(self, *, stream_id: str | None = None) -> SlotObservationInput:
         return SlotObservationInput(
             slot_id=self.slot_id,
             occupancy_score=self.occupancy_score,
@@ -53,6 +53,7 @@ class SlotScore:
             detection_overlap=self.detection_overlap,
             detection_confidence=self.detection_confidence,
             fusion_source=self.fusion_source,
+            confirmation_stream_id=stream_id if self.fusion_source == "slot_classifier" else None,
         )
 
 
@@ -163,10 +164,15 @@ class FrameAnalyzer:
 
     def quality(self, frame: np.ndarray) -> FrameQuality:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        blur_variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        # On an 8-bit frame the four-neighbor Laplacian lies in [-1020, 1020].
+        # Accumulate E[x²] - E[x]² without allocating a full float64 frame.
+        depth = cv2.CV_16S if gray.dtype == np.uint8 else cv2.CV_64F
+        laplacian = cv2.Laplacian(gray, depth)
+        mean_square = cv2.norm(laplacian, cv2.NORM_L2SQR) / laplacian.size
+        blur_variance = max(0.0, mean_square - cv2.mean(laplacian)[0] ** 2)
         blur_score = min(blur_variance / 240.0, 1.0)
 
-        brightness = float(gray.mean()) / 255.0
+        brightness = cv2.mean(gray)[0] / 255.0
         brightness_score = max(0.0, 1.0 - abs(brightness - 0.5) * 1.4)
         return FrameQuality(
             blur_score=round(blur_score, 4),

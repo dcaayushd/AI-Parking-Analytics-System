@@ -20,7 +20,7 @@ if __name__ == "__main__" and not __package__:
 
 from app.ai_models.yolov8 import YOLOv8VehicleDetector
 from app.config import settings
-from app.vision.frame_analyzer import FrameAnalyzer
+from app.vision.frame_analyzer import FrameAnalysis, FrameAnalyzer
 from app.vision.occupancy import OccupancyEngine, SlotObservation, SlotState
 from app.vision.pklot import slots_from_pklot_annotation
 from app.vision.slot_classifier import SlotClassifier
@@ -61,9 +61,15 @@ class Counts:
         occupied = self.true_occupied + self.false_free + self.unknown_occupied
         free = self.true_free + self.false_occupied + self.unknown_free
         predicted = self.true_occupied + self.false_occupied
+        correct = self.true_occupied + self.true_free
         return {
             **asdict(self),
             "labeled_slots": occupied + free,
+            # A model cannot improve this by abstaining on difficult examples.
+            "strict_accuracy": rate(correct, occupied + free),
+            "decision_coverage": rate(
+                correct + self.false_free + self.false_occupied, occupied + free
+            ),
             "occupancy_precision": rate(self.true_occupied, predicted),
             "occupancy_recall": rate(self.true_occupied, occupied),
             "occupancy_f1": rate(2 * self.true_occupied, occupied + predicted),
@@ -73,21 +79,73 @@ class Counts:
         }
 
 
+@dataclass
+class ErrorChanges:
+    """Where the baseline's wrong decisions went, plus newly introduced errors."""
+
+    corrected: int = 0
+    deferred: int = 0
+    persistent: int = 0
+    introduced: int = 0
+
+    def add(self, previous: SlotState, current: SlotState, *, error: SlotState) -> None:
+        if previous == error:
+            if current == error:
+                self.persistent += 1
+            elif current in (SlotState.free, SlotState.occupied):
+                self.corrected += 1
+            else:
+                self.deferred += 1
+        elif current == error:
+            self.introduced += 1
+
+    def relative_reduction(self) -> float | None:
+        """Fraction of baseline errors removed, accounting for newly introduced ones."""
+        before = self.corrected + self.deferred + self.persistent
+        after = self.persistent + self.introduced
+        return (before - after) / before if before else None
+
+
+def _predictions(analysis: FrameAnalysis) -> list[SlotState]:
+    # PKLot frames can be minutes or days apart. Never share temporal state
+    # between frames or between models.
+    engine = OccupancyEngine(
+        enter_threshold=settings.occupancy_enter_threshold,
+        exit_threshold=settings.occupancy_exit_threshold,
+    )
+    now = datetime.now(timezone.utc)
+    return [
+        engine.update(
+            SlotObservation(score.slot_id, score.occupancy_score, score.quality_score, now)
+        ).state
+        for score in analysis.scores
+    ]
+
+
 def evaluate(
     samples: list[Sample],
     analyzer: FrameAnalyzer,
     detector: YOLOv8VehicleDetector | None = None,
+    *,
+    baseline: SlotClassifier | None = None,
 ) -> dict[str, Any]:
     if not samples:
         raise ValueError("No samples to evaluate")
     days = {sample.camera_day for sample in samples}
-    if analyzer.classifier and days & analyzer.classifier.training_days:
-        raise ValueError("Evaluation overlaps the slot classifier's training days")
+    for model in (analyzer.classifier, baseline):
+        if model and days & model.training_days:
+            raise ValueError("Evaluation overlaps the slot classifier's training days")
+
+    reference = FrameAnalyzer(classifier=baseline) if baseline else None
+    previous = Counts()
+    false_occupied = ErrorChanges()
+    false_free = ErrorChanges()
 
     timings: list[float] = []
     versions: Counter[str] = Counter()
     overall = Counts()
     groups: dict[str, Counts] = defaultdict(Counts)
+    daily: dict[str, Counts] = defaultdict(Counts)
     for sample in samples:
         frame, annotation = sample.read()
         slots = slots_from_pklot_annotation(annotation)
@@ -99,29 +157,28 @@ def evaluate(
             frame, slots, detections, detector.model_version if detector else "opencv"
         )
         versions[analysis.model_version] += 1
-        # PKLot frames can be minutes or days apart. Do not carry temporal state
-        # or seed occupancy from the XML. Only polygons enter the scoring path.
-        engine = OccupancyEngine(
-            enter_threshold=settings.occupancy_enter_threshold,
-            exit_threshold=settings.occupancy_exit_threshold,
-        )
-        now = datetime.now(timezone.utc)
-        predictions = [
-            engine.update(
-                SlotObservation(score.slot_id, score.occupancy_score, score.quality_score, now)
-            ).state
-            for score in analysis.scores
-        ]
+        predictions = _predictions(analysis)
         timings.append((perf_counter() - start) * 1000)
         group = groups[f"{sample.lot}/{sample.weather}"]
+        day = daily[sample.camera_day]
         for space, prediction in zip(annotation.spaces, predictions, strict=True):
             overall.add(space.occupied, prediction)
             group.add(space.occupied, prediction)
+            day.add(space.occupied, prediction)
+
+        if reference:
+            before = _predictions(reference.analyze(frame, slots))
+            for space, old, new in zip(annotation.spaces, before, predictions, strict=True):
+                previous.add(space.occupied, old)
+                if space.occupied is True:
+                    false_free.add(old, new, error=SlotState.free)
+                elif space.occupied is False:
+                    false_occupied.add(old, new, error=SlotState.occupied)
 
     metrics = overall.metrics()
     if not metrics["labeled_slots"]:
         raise ValueError("No labeled slots to evaluate")
-    return {
+    result: dict[str, Any] = {
         "status": "evaluated",
         "sample_count": len(samples),
         "camera_days": sorted(days),
@@ -134,7 +191,18 @@ def evaluate(
         },
         "metrics": metrics,
         "by_camera_weather": {key: counts.metrics() for key, counts in sorted(groups.items())},
+        "by_camera_day": {key: counts.metrics() for key, counts in sorted(daily.items())},
     }
+    if baseline:
+        result["comparison"] = {
+            "baseline_version": baseline.version,
+            "baseline_metrics": previous.metrics(),
+            "false_occupied": asdict(false_occupied),
+            "false_free": asdict(false_free),
+            "false_occupied_reduction": false_occupied.relative_reduction(),
+            "false_free_reduction": false_free.relative_reduction(),
+        }
+    return result
 
 
 def check_gates(metrics: dict[str, int | float | None], gates: dict[str, float]) -> list[str]:
@@ -142,7 +210,13 @@ def check_gates(metrics: dict[str, int | float | None], gates: dict[str, float])
     failed = []
     for name, threshold in gates.items():
         value = metrics[name]
-        if value is None or (value < threshold if name == "occupancy_f1" else value > threshold):
+        minimum = name in {
+            "strict_accuracy",
+            "occupancy_precision",
+            "occupancy_recall",
+            "occupancy_f1",
+        }
+        if value is None or (value < threshold if minimum else value > threshold):
             failed.append(name)
     return failed
 
@@ -154,13 +228,19 @@ def main() -> None:
     parser.add_argument("--split", choices=["validation", "test"], default="validation")
     parser.add_argument("--per-group", type=int, help="Limit frames per camera/weather group")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--classifier", type=Path, help="Trained slot forest instead of edge scoring")
+    mode.add_argument("--classifier", type=Path, help="Trained slot forest or CNN")
     mode.add_argument("--detector", action="store_true", help="Run YOLO plus calibrated fusion")
+    parser.add_argument(
+        "--baseline-classifier", type=Path, help="Compare decisions on the same slots and images"
+    )
     parser.add_argument("--holdout-lot", help="Evaluate only this unseen camera")
     parser.add_argument(
         "--gate-by-group", action="store_true", help="Also check every camera/weather group"
     )
     parser.add_argument("--max-false-occupied", type=float)
+    parser.add_argument("--min-accuracy", type=float, help="Count all unknowns as incorrect")
+    parser.add_argument("--min-precision", type=float)
+    parser.add_argument("--min-recall", type=float)
     parser.add_argument("--min-f1", type=float)
     parser.add_argument("--max-false-free", type=float)
     parser.add_argument("--max-unknown", type=float)
@@ -171,9 +251,13 @@ def main() -> None:
     if args.output.resolve() in {
         args.manifest.resolve(),
         args.classifier and args.classifier.resolve(),
+        args.baseline_classifier and args.baseline_classifier.resolve(),
     }:
         parser.error("Output must differ from the input files")
     gates = {
+        "strict_accuracy": args.min_accuracy,
+        "occupancy_precision": args.min_precision,
+        "occupancy_recall": args.min_recall,
         "occupancy_f1": args.min_f1,
         "false_free_rate": args.max_false_free,
         "false_occupied_rate": args.max_false_occupied,
@@ -184,14 +268,20 @@ def main() -> None:
     try:
         samples = select_samples(args.manifest, args.split, args.per_group, args.holdout_lot)
         classifier = SlotClassifier.load(args.classifier) if args.classifier else None
-        if (
-            classifier
-            and args.holdout_lot
-            and any(day.startswith(f"{args.holdout_lot}/") for day in classifier.training_days)
-        ):
-            raise ValueError("The holdout camera was used for training")
+        baseline = (
+            SlotClassifier.load(args.baseline_classifier) if args.baseline_classifier else None
+        )
+        for model in (classifier, baseline):
+            if (
+                model
+                and args.holdout_lot
+                and any(day.startswith(f"{args.holdout_lot}/") for day in model.training_days)
+            ):
+                raise ValueError("The holdout camera was used for training")
         detector = YOLOv8VehicleDetector() if args.detector else None
-        result = evaluate(samples, FrameAnalyzer(classifier=classifier), detector)
+        result = evaluate(
+            samples, FrameAnalyzer(classifier=classifier), detector, baseline=baseline
+        )
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

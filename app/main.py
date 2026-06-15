@@ -150,7 +150,11 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
             stages=[
                 SystemPipelineStage(
                     name="AI Vision",
-                    role="Detect vehicles, fuse detector evidence with calibrated slot polygons, and suppress paint/shadow false positives.",
+                    role=(
+                        "Classify calibrated stalls from pixels and flag uncertain observations."
+                        if classifier
+                        else "Detect vehicles and combine detector evidence with calibrated slot polygons."
+                    ),
                     status=detector_status,
                     detail=f"{model_version} on {device}",
                 ),

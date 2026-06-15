@@ -222,3 +222,5 @@ def test_capture_status_and_model_profiles_are_available() -> None:
     assert capture.json()[0]["camera_id"] == settings.default_camera_id
     assert profiles.status_code == 200
     assert any(profile["id"] == "tracker-bytetrack" for profile in profiles.json())
+    expected = {"slot-cnn-v4", "slot-cnn-v3", "slot-cnn-v2", "slot-texture-v1"}
+    assert expected <= {profile["id"] for profile in profiles.json()}
