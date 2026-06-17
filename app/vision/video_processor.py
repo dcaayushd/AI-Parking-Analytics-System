@@ -110,13 +110,24 @@ class VideoProcessor:
         if stopped():
             return result()
         self._layout(config)
-        live = source.lower().startswith(("rtsp://", "rtsps://", "rtmp://", "rtmps://"))
-        if live:
+        scheme, separator, _ = source.partition("://")
+        live = scheme.lower() in {"rtsp", "rtsps", "rtmp", "rtmps", "udp", "tcp"} and bool(
+            separator
+        )
+        if separator and scheme.lower() != "file":
+            # CAP_ANY may retry a failed request through a local file backend
+            # that prints the entire authenticated URL to native stderr.
+            if cv2.videoio_registry.hasBackend(cv2.CAP_FFMPEG):
+                backend = cv2.CAP_FFMPEG
+            elif cv2.videoio_registry.hasBackend(cv2.CAP_GSTREAMER):
+                backend = cv2.CAP_GSTREAMER
+            else:
+                raise VideoStreamError("Network video requires FFmpeg or GStreamer in OpenCV.")
             # OpenCV's FFmpeg/GStreamer timeouts must be supplied at open time.
-            timeout_ms = min(max(1, int(1000 * settings.realtime_max_startup_seconds)), 2**31 - 1)
+            timeout_ms = int(min(max(1, 1000 * settings.realtime_max_startup_seconds), 2**31 - 1))
             capture = cv2.VideoCapture(
                 source,
-                cv2.CAP_ANY,
+                backend,
                 [
                     cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
                     timeout_ms,

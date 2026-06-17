@@ -22,6 +22,9 @@ URI = "rtsp://operator:secret@example.invalid/live?token=private"
 @pytest.fixture
 def manager(monkeypatch: pytest.MonkeyPatch) -> RealtimeCaptureManager:
     monkeypatch.setattr(settings, "slot_classifier_path", None)
+    monkeypatch.setattr(
+        cv2.videoio_registry, "hasBackend", lambda backend: backend == cv2.CAP_FFMPEG
+    )
     repository = ParkingRepository()
     repository.upsert_camera(Camera(id="cam", name="Camera", site_id="a", stream_uri=URI))
     repository.upsert_slot(
@@ -196,13 +199,35 @@ def test_stop_during_inference_discards_results_and_applies_io_timeouts(
     )
     open_capture.assert_called_once_with(
         URI,
-        cv2.CAP_ANY,
+        cv2.CAP_FFMPEG,
         [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 3500, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 3500],
     )
     assert summary.frames_read == 1 and summary.frames_processed == 0
     assert manager.parking_service.list_states() == []
     assert manager.parking_service.event_snapshot() == []
     reader.release.assert_called_once()
+
+
+@pytest.mark.parametrize("backend", [cv2.CAP_FFMPEG, cv2.CAP_GSTREAMER, None])
+def test_authenticated_urls_never_reach_file_backend_autodetection(
+    manager: RealtimeCaptureManager, monkeypatch: pytest.MonkeyPatch, backend: int | None
+) -> None:
+    monkeypatch.setattr(cv2.videoio_registry, "hasBackend", lambda value: value == backend)
+    reader = Mock()
+    reader.isOpened.return_value = False
+    open_capture = Mock(return_value=reader)
+    monkeypatch.setattr(cv2, "VideoCapture", open_capture)
+    with pytest.raises(ValueError) as failure:
+        processor_for(manager).process_stream(
+            "https://example.invalid/stream?token=private", VideoProcessingConfig("cam")
+        )
+    assert "private" not in str(failure.value)
+    if backend is None:
+        open_capture.assert_not_called()
+    else:
+        assert open_capture.call_count == 1
+        assert open_capture.call_args.args[1] == backend
+        reader.release.assert_called_once()
 
 
 def test_camera_response_can_be_edited_without_clearing_a_write_only_uri() -> None:
