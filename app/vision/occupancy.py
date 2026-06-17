@@ -3,6 +3,8 @@ from datetime import datetime
 from enum import Enum
 from math import isfinite
 
+MIN_OBSERVATION_QUALITY = 0.35
+
 
 class SlotState(str, Enum):
     free = "free"
@@ -32,6 +34,7 @@ class SlotStateRecord:
     free_streak: int = 0
     unknown_streak: int = 0
     confirmation_stream_id: str | None = None
+    occupied_since: datetime | None = None
 
 
 class OccupancyEngine:
@@ -43,7 +46,7 @@ class OccupancyEngine:
         transition_frames: int = 2,
         strong_enter_threshold: float = 0.85,
         strong_exit_threshold: float = 0.15,
-        unknown_quality_threshold: float = 0.35,
+        unknown_quality_threshold: float = MIN_OBSERVATION_QUALITY,
     ) -> None:
         if not 0 <= exit_threshold < enter_threshold <= 1:
             raise ValueError("Occupancy thresholds must satisfy 0 <= exit < enter <= 1")
@@ -61,6 +64,9 @@ class OccupancyEngine:
 
     def update(self, observation: SlotObservation) -> SlotStateRecord:
         previous = self._states.get(observation.slot_id)
+        # The current stay survives uncertainty. Only a confirmed departure
+        # or an explicit reset (such as recalibration) ends it.
+        occupied_since = previous.occupied_since if previous else None
         # Two uploads, reconnects or unrelated still images cannot form one streak.
         if previous and previous.confirmation_stream_id != observation.confirmation_stream_id:
             previous = None
@@ -81,6 +87,7 @@ class OccupancyEngine:
                 smoothed_score=0.5,
                 unknown_streak=1 + (previous.unknown_streak if previous else 0),
                 confirmation_stream_id=observation.confirmation_stream_id,
+                occupied_since=occupied_since,
             )
             self._states[observation.slot_id] = record
             return record
@@ -102,6 +109,14 @@ class OccupancyEngine:
         ):
             # A passing vehicle can fill a stall crop for a single video frame.
             state = SlotState.maybe_occupied
+        elif (
+            observation.confirmation_stream_id is not None
+            and occupied_since is not None
+            and free_signal
+            and free_streak < self.transition_frames
+        ):
+            # A momentary occlusion must not end a confirmed stay.
+            state = SlotState.maybe_free
         elif previous is None:
             state = self._state_from_score(score)
         elif occupied_signal:
@@ -126,6 +141,10 @@ class OccupancyEngine:
             # Smoothing can express a leaning, never override ambiguous current evidence.
             state = SlotState.maybe_occupied if smoothed_score >= 0.5 else SlotState.maybe_free
 
+        if state == SlotState.occupied and occupied_since is None:
+            occupied_since = observation.observed_at
+        elif state == SlotState.free:
+            occupied_since = None
         record = SlotStateRecord(
             slot_id=observation.slot_id,
             state=state,
@@ -135,6 +154,7 @@ class OccupancyEngine:
             occupied_streak=occupied_streak,
             free_streak=free_streak,
             confirmation_stream_id=observation.confirmation_stream_id,
+            occupied_since=occupied_since,
         )
         self._states[observation.slot_id] = record
         return record

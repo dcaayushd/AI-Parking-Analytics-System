@@ -184,3 +184,58 @@ def test_video_classifier_waits_for_confirmation_before_counting_an_arrival(
     assert events[0].model_version == "test-cnn"
     assert events[0].evidence.confirmation_stream_id
     assert events[0].evidence.occupancy_score == 0.98
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_recalibration_during_inference_discards_old_pixels_and_refreshes_slots(
+    monkeypatch: pytest.MonkeyPatch, live: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from app.config import settings
+    from app.models import ParkingSlotCreate
+    from app.vision.frame_analyzer import FrameAnalysis, FrameAnalyzer
+
+    service = video_service()
+    frame = np.random.default_rng(7).integers(0, 256, (110, 140, 3), dtype=np.uint8)
+    capture = Mock()
+    capture.get.return_value = 20.0
+    capture.read.return_value = (True, frame)
+    monkeypatch.setattr(cv2, "VideoCapture", lambda source: capture)
+    monkeypatch.setattr(settings, "slot_classifier_path", None)
+    detector = SequenceDetector()
+    seen: list[float] = []
+
+    class RelocatingAnalyzer(FrameAnalyzer):
+        def analyze(
+            self,
+            frame: np.ndarray,
+            slots: list[ParkingSlot],
+            detections: list[VehicleDetection] | None = None,
+            detector_version: str = "opencv",
+        ) -> FrameAnalysis:
+            result = super().analyze(frame, slots, detections, detector_version)
+            seen.append(slots[0].polygon.points[0].x)
+            if len(seen) == 1:
+                # Keep the same layout version, as an interactive editor might.
+                moved = ParkingSlotCreate(**slots[0].model_dump())
+                moved.polygon.points[0].x = 35
+                service.create_slot(moved)
+            return result
+
+    if live:
+        result = VideoProcessor(
+            service, analyzer=RelocatingAnalyzer(), detector=detector
+        ).process_stream("cam", VideoProcessingConfig("cam", sample_every=1, max_frames=2))
+        processed = result.frames_processed
+    else:
+        pipeline = VisionPipeline(service.repository, service, detector=detector)
+        pipeline.frame_analyzer = RelocatingAnalyzer()
+        processed = pipeline.analyze_video(
+            Path("a.mp4"), "cam", 1, 2, write_overlay=False
+        ).frames_processed
+    assert seen == [30, 35]
+    assert processed == 1
+    assert service.event_snapshot() == []
+    assert len(service.list_states()) == 1
+    capture.release.assert_called_once()

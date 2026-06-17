@@ -17,6 +17,7 @@ from app.models import (
     Camera,
     CameraCreate,
     CameraHealth,
+    CameraInfo,
     CaptureStartRequest,
     CaptureStatus,
     DwellSummary,
@@ -55,7 +56,7 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
         try:
             yield
         finally:
-            for camera in context.repository.cameras.values():
+            for camera in context.parking.list_cameras():
                 context.capture.stop(camera.id)
 
     app = FastAPI(
@@ -179,21 +180,21 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
             ],
         )
 
-    @app.get("/cameras", response_model=list[Camera], tags=["cameras"])
+    @app.get("/cameras", response_model=list[CameraInfo], tags=["cameras"])
     def list_cameras(
         site_id: str | None = None,
         context: AppContext = Depends(get_context),
     ) -> list[Camera]:
         return context.parking.list_cameras(site_id=site_id)
 
-    @app.post("/cameras", response_model=Camera, status_code=201, tags=["cameras"])
+    @app.post("/cameras", response_model=CameraInfo, status_code=201, tags=["cameras"])
     def create_camera(
         request: CameraCreate,
         context: AppContext = Depends(get_context),
     ) -> Camera:
         return context.parking.create_camera(request)
 
-    @app.get("/cameras/{camera_id}", response_model=Camera, tags=["cameras"])
+    @app.get("/cameras/{camera_id}", response_model=CameraInfo, tags=["cameras"])
     def get_camera(camera_id: str, context: AppContext = Depends(get_context)) -> Camera:
         camera = context.repository.cameras.get(camera_id)
         if camera is None:
@@ -298,7 +299,10 @@ def create_app(load_reference: bool = True, seed: bool | None = None) -> FastAPI
         camera_id: str,
         context: AppContext = Depends(get_context),
     ) -> CaptureStatus:
-        return context.capture.stop(camera_id)
+        try:
+            return context.capture.stop(camera_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/models/profiles", response_model=list[ModelProfile], tags=["vision"])
     def model_profiles() -> list[ModelProfile]:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import RLock
 from typing import Literal
 
 from app.config import settings
@@ -27,6 +28,7 @@ class ParkingRepository:
     """
 
     def __init__(self) -> None:
+        self.lock = RLock()
         self.cameras: dict[str, Camera] = {}
         self.camera_health: dict[str, CameraHealth] = {}
         self.slots: dict[str, ParkingSlot] = {}
@@ -34,6 +36,17 @@ class ParkingRepository:
         self.events: dict[str, ParkingEvent] = {}
         self.feedback: list[EventFeedback] = []
         self._event_sequence = 0
+
+    def slot_snapshot(
+        self, site_id: str | None = None
+    ) -> list[tuple[ParkingSlot, SlotOccupancy | None]]:
+        """Read the active layout and its latest observations as one frame."""
+        with self.lock:
+            return [
+                (slot, self.occupancy.get(slot.id))
+                for slot in self.slots.values()
+                if slot.active and (site_id is None or slot.site_id == site_id)
+            ]
 
     def next_event_id(self) -> str:
         self._event_sequence += 1

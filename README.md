@@ -216,9 +216,10 @@ the standard path uses the following rules.
 
 - Detector overlap at or above `AI_OCCUPIED_OVERLAP_THRESHOLD` marks a slot occupied with
   at least the `AI_OCCUPIED_SCORE_FLOOR` score, subject to spillover and quality checks.
-- No meaningful vehicle overlap caps the score by `AI_NO_DETECTION_SCORE_CAP`, reducing
-  false positives from shadows, pavement texture, and painted lines.
-- Marginal overlaps are interpolated to reduce flicker when a car is off-center.
+- Each vehicle box can support one bay. When two bays match equally well, both stay
+  `unknown` unless a separate detection resolves the ambiguity.
+- Without a clear match, the system checks contrast across the stall interior and within
+  smaller tiles. This helps separate shadows and paint from vehicles missed by the detector.
 - If the detector returns no vehicles but calibrated edge evidence strongly suggests a
   populated lot, the system records a calibrated-edge fallback model version.
 - Upload image analysis, upload video analysis, real-time capture, and batch processing use
@@ -478,6 +479,10 @@ python3 scripts/process_video.py data/raw/site-main/daylight_overhead.mp4 \
   --api-url http://127.0.0.1:8000
 ```
 
+Camera responses omit `stream_uri`. When updating a camera, omit this field to keep the
+current source or send `null` to clear it. `GET /capture` reports live frame counts.
+A worker blocked during shutdown reports `stopping: true` until it exits.
+
 Start real-time capture for a registered camera:
 
 ```bash
@@ -591,7 +596,7 @@ Useful default ports:
 | `GET` | `/analytics/utilization` | Current utilization summary |
 | `GET` | `/analytics/dwell` | Dwell-time summary |
 | `GET` | `/analytics/entry-exit` | Arrival/departure summary |
-| `GET` | `/analytics/heatmap` | Heatmap payload |
+| `GET` | `/analytics/heatmap` | Occupied stall counts by camera and pixel cell. Accepts `site_id`, `camera_id` and `cell_size` (default 80 px) |
 | `GET` | `/analytics/predictions/occupancy` | Occupancy prediction |
 | `POST` | `/assistant/query` | Guarded assistant query |
 
@@ -615,7 +620,7 @@ or a local `.env` file.
 | `PKLOT_DATASET_DIR` | `data/external/kaggle/blanderbuss-parking-lot-dataset` | PKLot root |
 | `YOLO_MODEL_PATH` | `yolov8n.pt` | Local weights, provisioned separately |
 | `SLOT_CLASSIFIER_PATH` | unset | Path to an OpenCV slot CNN or forest artifact |
-| `VISION_CONFIG_VERSION` | `occupancy-v3` | Event provenance, bump when changing site settings |
+| `VISION_CONFIG_VERSION` | `occupancy-v4` | Event provenance, bump when changing site settings |
 | `YOLO_CONFIDENCE` | `0.35` | Detector confidence threshold |
 | `YOLO_IOU` | `0.5` | Detector NMS IoU |
 | `INFERENCE_DEVICE` | `cpu` | `cpu`, `cuda`, or compatible runtime target |
@@ -696,17 +701,17 @@ occupied -> maybe_free -> free
 any state -> unknown when quality is degraded or evidence is insufficient
 ```
 
-After initialization, a moderate change needs two consecutive valid observations. Strong
-scores (at least 0.85 or at most 0.15 by default) can switch immediately, with one exception.
-In video and live capture, a slot classifier needs two consecutive occupied samples to
-confirm occupancy. Only samples from the same upload or capture session count toward
-that confirmation. One passing vehicle in a single sample cannot trigger an arrival. Still images can produce an immediate decision. Ambiguous observations
-appear as `unknown`. Quality below 0.35 clears both streaks. Recovery to the same confirmed
-state preserves dwell time. A confirmed change across an uncertain interval emits one transition.
+In video and live capture, the slot classifier requires two consecutive usable samples
+from the same session to confirm occupancy or end a confirmed stay. Pending changes
+appear as `unknown`. Quality below 0.35 clears both streaks. Still images and detector
+scores can switch immediately on strong evidence (at least 0.85 or at most 0.15 by default).
+Dwell starts at the first confirmed occupied observation and survives temporary uncertainty.
+An initially occupied stall starts a timer without producing an arrival event.
 
 Use `GET /slots?camera_id=...` for a camera's polygons. Include `camera_id` in `POST /slots`
 at multi-camera sites. Each slot ID is unique across the runtime. Replacing a polygon or layout
-clears the previous state. Observation batches are validated before any slot is updated.
+clears the previous state. Inference discards frames scored against a superseded layout.
+Observation batches are validated before any slot is updated.
 Each slot can appear once per frame. If supplied, `observed_at` must include a UTC offset and
 advance for that slot. Duplicate slots, stale samples, and camera/layout mismatches return 422.
 

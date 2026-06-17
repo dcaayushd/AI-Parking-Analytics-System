@@ -33,28 +33,23 @@ class Polygon(BaseModel):
     points: list[Point] = Field(min_length=3)
 
 
-class Camera(BaseModel):
+class CameraInfo(BaseModel):
     id: str
     name: str
     site_id: str
-    stream_uri: str | None = None
     calibration_version: str | None = None
-    frame_width: float | None = None
-    frame_height: float | None = None
+    frame_width: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    frame_height: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     reference_image_uri: str | None = None
     enabled: bool = True
 
 
-class CameraCreate(BaseModel):
-    id: str
-    name: str
-    site_id: str
-    stream_uri: str | None = None
-    calibration_version: str | None = None
-    frame_width: float | None = None
-    frame_height: float | None = None
-    reference_image_uri: str | None = None
-    enabled: bool = True
+class Camera(CameraInfo):
+    stream_uri: str | None = Field(default=None, repr=False)
+
+
+class CameraCreate(Camera):
+    """A stream URI is write-only in the camera API."""
 
 
 class CameraHealth(BaseModel):
@@ -87,9 +82,9 @@ class ParkingSlotView(BaseModel):
     polygon: Polygon
     state: OccupancyState
     confidence: float = Field(ge=0.0, le=1.0)
-    camera_id: str
+    camera_id: str | None
     layout_version: str
-    observed_at: datetime
+    observed_at: datetime | None
 
 
 class TopDownLotView(BaseModel):
@@ -175,6 +170,7 @@ class EntryExitSummary(BaseModel):
 
 
 class HeatmapCell(BaseModel):
+    camera_id: str | None = None
     x: float
     y: float
     intensity: float = Field(ge=0.0)
@@ -216,6 +212,7 @@ class OccupancyPrediction(BaseModel):
 class SlotOccupancy(BaseModel):
     slot_id: str
     is_reference: bool = False
+    occupied_since: AwareDatetime | None = None
     state: OccupancyState
     confidence: float = Field(ge=0.0, le=1.0)
     camera_id: str
@@ -227,8 +224,21 @@ class SlotOccupancy(BaseModel):
 
 
 FusionSource = Literal[
-    "edge_only", "ai_occupied", "ai_suppressed", "ai_marginal", "slot_classifier", "pklot_label"
+    "edge_only",
+    "ai_occupied",
+    "ai_suppressed",
+    "ai_marginal",
+    "ai_ambiguous",
+    "texture_review",
+    "slot_classifier",
+    "pklot_label",
 ]
+
+
+class SlotTexture(BaseModel):
+    mean_gray: float = Field(ge=0.0, le=255.0)
+    contrast: float = Field(ge=0.0, le=255.0)
+    local_contrast: float = Field(ge=0.0, le=255.0)
 
 
 class SlotObservationInput(BaseModel):
@@ -239,6 +249,7 @@ class SlotObservationInput(BaseModel):
     detection_overlap: float | None = Field(default=None, ge=0.0, le=1.0)
     detection_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     fusion_source: FusionSource | None = None
+    texture: SlotTexture | None = None
     confirmation_stream_id: str | None = Field(default=None, min_length=1, max_length=128)
     evidence_uri: str | None = None
     observed_at: AwareDatetime | None = None
@@ -328,13 +339,14 @@ class AssistantQueryResponse(BaseModel):
 
 class CaptureStartRequest(BaseModel):
     camera_id: str
-    sample_every: int = Field(default=5, ge=1)
+    sample_every: int | None = Field(default=None, ge=1)
     max_frames: int | None = Field(default=None, ge=1)
 
 
 class CaptureStatus(BaseModel):
     camera_id: str
     running: bool
+    stopping: bool = False
     frames_read: int = 0
     frames_processed: int = 0
     events_emitted: int = 0

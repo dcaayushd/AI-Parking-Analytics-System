@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     postgres_url: str = "postgresql+psycopg://parking:parking@localhost:5432/parking"
     redis_url: str = "redis://localhost:6379/0"
     evidence_bucket: str = "parking-evidence"
-    vision_config_version: str = Field(default="occupancy-v3", min_length=1)
+    vision_config_version: str = Field(default="occupancy-v4", min_length=1)
     default_model_version: str = "vision-ensemble-prod-v1"
     event_debounce_seconds: float = 3.0
     occupancy_enter_threshold: float = 0.65
@@ -30,8 +30,8 @@ class Settings(BaseSettings):
     bootstrap_layout_path: str = "data/index_config/pklot-sample-layout.json"
     pklot_dataset_dir: str = "data/external/kaggle/blanderbuss-parking-lot-dataset"
     pklot_manifest_path: str = "data/processed/pklot/pklot_manifest.jsonl"
-    realtime_sample_every: int = 5
-    realtime_max_startup_seconds: float = 10.0
+    realtime_sample_every: int = Field(default=5, ge=1)
+    realtime_max_startup_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     slot_classifier_path: str | None = None
     yolo_model_path: str = "yolov8n.pt"
     yolo_confidence: float = 0.35

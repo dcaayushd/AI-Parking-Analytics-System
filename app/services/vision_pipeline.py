@@ -16,6 +16,7 @@ from app.models import (
     IllegalParkingEvent,
     ObservationBatchRequest,
     ObservationBatchResponse,
+    ParkingEvent,
     ParkingSlot,
     SlotOccupancy,
     SlotObservationInput,
@@ -23,7 +24,7 @@ from app.models import (
     VehicleDetection,
 )
 from app.repository import ParkingRepository
-from app.services.parking import ParkingService
+from app.services.parking import CameraLayout, ParkingService
 from app.services.vision_integration import VisionIntegrationService
 from app.tracking.bytetrack import ByteTrackVehicleTracker
 from app.utils.geometry import bbox_overlaps_slot
@@ -32,6 +33,7 @@ from app.vision.overlay import ParkingOverlayRenderer
 from app.vision.pklot import PKLotAnnotation, parse_pklot_xml
 from app.vision.slot_scaling import scale_slots_to_frame
 from app.vision.unified_pipeline import UnifiedVisionPipeline
+from app.vision.video_processor import VideoProcessingConfig, VideoProcessor
 
 
 logger = logging.getLogger(__name__)
@@ -68,9 +70,11 @@ class VisionPipeline:
     ) -> ImageAnalysisResponse:
         """Score pixels. The legacy source_filename argument never selects labels."""
         trace_id = f"trace-{uuid4().hex}"
-        slots = self._candidate_slots_for_camera(camera_id)
+        layout = self.parking_service.camera_layout(camera_id)
+        observed_at = datetime.now(timezone.utc)
         frame, detections = self.detector.detect_image(image_path)
-        frame_slots = self._slots_for_frame(camera_id, slots, frame)
+        height, width = frame.shape[:2]
+        frame_slots = scale_slots_to_frame(layout.slots, layout.camera, width, height)
         if not frame_slots:
             if not settings.allow_uncalibrated:
                 raise ValueError("No calibrated slots available for this camera.")
@@ -105,6 +109,8 @@ class VisionPipeline:
             camera_id,
             image_path.name,
             trace_id,
+            layout=layout,
+            observed_at=observed_at,
             annotation=annotation,
             is_reference=is_reference or replay_pklot,
         )
@@ -143,79 +149,46 @@ class VisionPipeline:
         write_overlay: bool = True,
     ) -> VideoAnalysisResponse:
         trace_id = f"trace-{uuid4().hex}"
-        slots = self._candidate_slots_for_camera(camera_id)
-        if not slots and not settings.allow_uncalibrated:
-            raise ValueError("No calibrated slots available for this camera.")
-        capture = cv2.VideoCapture(str(video_path))
-        if not capture.isOpened():
-            raise ValueError(f"Could not open video: {video_path}")
-        frames_read = 0
-        frames_processed = 0
-        detection_count = 0
-        events = []
-        writer: cv2.VideoWriter | None = None
+        events: list[ParkingEvent] = []
         overlay_path = self._overlay_path(video_path, suffix=".mp4") if write_overlay else None
-        source_fps = capture.get(cv2.CAP_PROP_FPS)
-        overlay_fps = max((source_fps if source_fps > 0 else 20.0) / max(sample_every, 1), 1.0)
-        try:
-            while max_frames is None or frames_read < max_frames:
-                ok, frame = capture.read()
-                if not ok:
-                    break
-                frames_read += 1
-                if frames_read % max(sample_every, 1) != 0:
-                    continue
-                frame_slots = self._slots_for_frame(camera_id, slots, frame)
-                detections = self.detector.detect_frame(frame)
-                detection_count += len(detections)
 
-                states_by_slot = {}
-                if frame_slots:
-                    response = self._observe_frame(
-                        frame,
-                        frame_slots,
-                        detections,
-                        camera_id,
-                        f"{video_path.name}:frame-{frames_read}",
-                        trace_id,
-                        streaming=True,
-                    )
-                    events.extend(response.events)
-                    states_by_slot = {state.slot_id: state for state in response.states}
+        def on_observed(
+            frame: np.ndarray,
+            slots: list[ParkingSlot],
+            detections: list[VehicleDetection],
+            response: ObservationBatchResponse,
+        ) -> None:
+            events.extend(response.events)
+            self._process_intelligent_frame(
+                frame, camera_id, slots, response.frame_id or video_path.name, detections
+            )
 
-                if overlay_path is not None:
-                    if writer is None:
-                        overlay_path.parent.mkdir(parents=True, exist_ok=True)
-                        height, width = frame.shape[:2]
-                        writer = cv2.VideoWriter(
-                            str(overlay_path),
-                            cv2.VideoWriter.fourcc(*"mp4v"),
-                            overlay_fps,
-                            (width, height),
-                        )
-                        if not writer.isOpened():
-                            raise ValueError(f"Could not write overlay video: {overlay_path}")
-                    writer.write(
-                        self.overlay_renderer.render(
-                            frame,
-                            frame_slots,
-                            states_by_slot,
-                            detections=self._overlay_detections(detections),
-                        )
-                    )
-                frames_processed += 1
-        finally:
-            if writer is not None:
-                writer.release()
-            capture.release()
+        processor = VideoProcessor(
+            self.parking_service,
+            analyzer=self.frame_analyzer,
+            detector=self.detector,
+            overlay_renderer=self.overlay_renderer,
+        )
+        result = processor.process_stream(
+            str(video_path),
+            VideoProcessingConfig(
+                camera_id=camera_id,
+                sample_every=sample_every,
+                max_frames=max_frames,
+                overlay_output=overlay_path,
+                frame_prefix=f"{video_path.name}:",
+                trace_id=trace_id,
+            ),
+            on_observed=on_observed,
+        )
         return VideoAnalysisResponse(
             video_id=video_path.name,
-            frames_read=frames_read,
-            frames_processed=frames_processed,
-            detections=detection_count,
+            frames_read=result.frames_read,
+            frames_processed=result.frames_processed,
+            detections=result.detections,
             events=events,
             overlay_uri=self._artifact_uri(overlay_path)
-            if overlay_path is not None and writer is not None
+            if overlay_path is not None and result.overlay_path is not None
             else None,
             trace_id=trace_id,
         )
@@ -264,9 +237,10 @@ class VisionPipeline:
         frame_id: str,
         trace_id: str,
         *,
+        layout: CameraLayout,
+        observed_at: datetime,
         annotation: PKLotAnnotation | None = None,
         is_reference: bool = False,
-        streaming: bool = False,
     ) -> ObservationBatchResponse:
         # Label replay is only requested for a local demonstration. Uploaded
         # filenames are never used to discover annotations.
@@ -285,14 +259,6 @@ class VisionPipeline:
                     )
                 )
             slots = [slot for slot in slots if slot.id not in by_id]
-        else:
-            self._process_intelligent_frame(
-                frame=frame,
-                camera_id=camera_id,
-                slots=slots,
-                frame_id=frame_id,
-                detections=detections if self.detector.load_error is None else [],
-            )
 
         analysis = self.frame_analyzer.analyze(
             frame,
@@ -300,15 +266,16 @@ class VisionPipeline:
             detections if self.detector.load_error is None else None,
             self.detector.model_version,
         )
-        stream_id = trace_id if streaming else None
-        observations.extend(score.observation(stream_id=stream_id) for score in analysis.scores)
+        observations.extend(score.observation() for score in analysis.scores)
+        for observation in observations:
+            observation.observed_at = observed_at
         model_version = analysis.model_version
         if annotation is not None:
             model_version = f"pklot-xml:{annotation.xml_path.name}"
             if slots:
                 model_version += f"+visible-layout-vision-v5:{analysis.model_version}"
 
-        return self.parking_service.process_observations(
+        response = self.parking_service.process_observations(
             ObservationBatchRequest(
                 camera_id=camera_id,
                 frame_id=frame_id,
@@ -319,17 +286,17 @@ class VisionPipeline:
             ),
             trace_id=trace_id,
             is_reference=is_reference,
+            expected_layout=layout,
         )
-
-    def _slots_for_frame(
-        self,
-        camera_id: str,
-        slots: list[ParkingSlot],
-        frame: np.ndarray,
-    ) -> list[ParkingSlot]:
-        height, width = frame.shape[:2]
-        camera = self.repository.cameras.get(camera_id)
-        return scale_slots_to_frame(slots, camera, frame_width=width, frame_height=height)
+        if annotation is None:
+            self._process_intelligent_frame(
+                frame,
+                camera_id,
+                slots,
+                frame_id,
+                detections if self.detector.load_error is None else [],
+            )
+        return response
 
     def _candidate_slots_for_camera(self, camera_id: str) -> list[ParkingSlot]:
         return self.parking_service.list_slots(camera_id=camera_id)

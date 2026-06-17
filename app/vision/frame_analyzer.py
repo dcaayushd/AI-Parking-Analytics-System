@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -8,9 +9,18 @@ import cv2
 import numpy as np
 
 from app.config import settings
-from app.models import FusionSource, ParkingSlot, Point, SlotObservationInput, VehicleDetection
+from app.models import (
+    FusionSource,
+    ParkingSlot,
+    Point,
+    SlotObservationInput,
+    SlotTexture,
+    VehicleDetection,
+)
 from app.utils.geometry import point_in_polygon
+from app.vision.occupancy import MIN_OBSERVATION_QUALITY
 from app.vision.slot_classifier import SlotClassifier
+from app.vision.slot_patches import SIZE, SLOT_MARGIN, slot_patches
 
 
 VEHICLE_CLASS_NAMES = {
@@ -43,6 +53,7 @@ class SlotScore:
     detection_overlap: float = 0.0
     detection_confidence: float = 0.0
     fusion_source: FusionSource = "edge_only"
+    texture: SlotTexture | None = None
 
     def observation(self, *, stream_id: str | None = None) -> SlotObservationInput:
         return SlotObservationInput(
@@ -53,6 +64,7 @@ class SlotScore:
             detection_overlap=self.detection_overlap,
             detection_confidence=self.detection_confidence,
             fusion_source=self.fusion_source,
+            texture=self.texture,
             confirmation_stream_id=stream_id if self.fusion_source == "slot_classifier" else None,
         )
 
@@ -74,6 +86,7 @@ class OccupancyFusionConfig:
     detection_min_confidence: float = settings.ai_detection_min_confidence
     spillover_bbox_share_threshold: float = settings.ai_spillover_bbox_share_threshold
     spillover_score_cap: float = settings.ai_spillover_score_cap
+    assignment_margin: float = 0.05
 
 
 @dataclass(frozen=True)
@@ -139,15 +152,19 @@ class FrameAnalyzer:
         quality = self.quality(frame)
         if self.classifier is not None:
             predictions = self.classifier.predict(frame, slots)
-            scores = [
-                SlotScore(
-                    slot_id=slot.id,
-                    occupancy_score=round(score, 4) if score is not None else 0.5,
-                    quality_score=quality.quality_score if score is not None else 0.0,
-                    fusion_source="slot_classifier",
+            scores = []
+            for slot, score in zip(slots, predictions, strict=True):
+                if score is None or not 0.0 <= score <= 1.0:
+                    scores.append(SlotScore(slot.id, 0.5, 0.0, fusion_source="slot_classifier"))
+                    continue
+                scores.append(
+                    SlotScore(
+                        slot.id,
+                        round(score, 4),
+                        quality.quality_score,
+                        fusion_source="slot_classifier",
+                    )
                 )
-                for slot, score in zip(slots, predictions, strict=True)
-            ]
             return FrameAnalysis(scores, quality, self.classifier.version)
 
         scores, under_covered = self._score_slots(
@@ -155,12 +172,88 @@ class FrameAnalyzer:
         )
         if under_covered:
             scores = [
-                SlotScore(score.slot_id, score.edge_score, score.quality_score, score.edge_score)
+                score
+                if score.fusion_source in {"ai_ambiguous", "ai_occupied"}
+                else SlotScore(
+                    score.slot_id, score.edge_score, score.quality_score, score.edge_score
+                )
                 for score in scores
             ]
         if detections is None or under_covered:
-            detector_version = f"{detector_version}+calibrated-edge-fallback-v1"
+            detector_version = f"{detector_version}+calibrated-edge-fallback-v2"
+        if self._review_texture(frame, slots, scores):
+            detector_version += "+texture-review-v1"
         return FrameAnalysis(scores, quality, detector_version)
+
+    def _review_texture(
+        self, frame: np.ndarray, slots: list[ParkingSlot], scores: list[SlotScore]
+    ) -> bool:
+        """Check the stall interior when the detector offers no decisive support.
+
+        A paint stripe or a cast shadow can have high overall contrast while most
+        of the pavement remains uniform. Compare the whole core with the median
+        contrast of its 16 tiles. Only fully visible, rectifiable bays qualify.
+        """
+        review = [
+            i
+            for i, score in enumerate(scores)
+            if score.quality_score >= MIN_OBSERVATION_QUALITY
+            and score.fusion_source in {"edge_only", "ai_suppressed", "ai_marginal"}
+        ]
+        if not review:
+            return False
+        valid, patches = slot_patches(frame, [slots[i] for i in review], margin=SLOT_MARGIN)
+        if not valid:
+            return False
+        gray = cv2.cvtColor(patches.reshape(-1, SIZE, 3), cv2.COLOR_BGR2GRAY)
+        core = gray.reshape(-1, SIZE, SIZE)[:, 6:-6, 6:-6].astype(np.float32)
+        means = core.mean(axis=(1, 2))
+        contrasts = core.std(axis=(1, 2))
+        tiles = core.reshape(-1, 4, 5, 4, 5).std(axis=(2, 4))
+        local = np.median(tiles, axis=(1, 2))
+        for row, index in enumerate(valid):
+            slot_index = review[index]
+            score = scores[slot_index]
+            mean, contrast, detail = float(means[row]), float(contrasts[row]), float(local[row])
+            # Normalize contrast to mid-gray. Bound the gain so sensor noise in
+            # deep shadows and highlights on white vehicles cannot dominate.
+            gain = min(2.4, max(0.8, 128.0 / max(mean, 1.0)))
+            spread, texture = contrast * gain, detail * gain
+            clipped = (mean < 5 or mean > 250) and contrast < 3
+            if clipped:
+                revised = 0.5
+            elif spread >= 38 and texture >= 16:
+                # A working detector and the shape model can both indicate an
+                # empty bay. Borderline texture alone cannot overturn both.
+                conflict = (
+                    score.fusion_source in {"ai_marginal", "ai_suppressed"}
+                    and score.edge_score <= settings.occupancy_exit_threshold
+                    and spread + texture < 75
+                )
+                revised = 0.5 if conflict else max(0.72, score.occupancy_score)
+            elif mean >= 65 and spread + texture <= 45:
+                revised = min(0.25, score.occupancy_score)
+            elif (
+                mean >= 65
+                and (spread < 35 or texture < 14)
+                and score.occupancy_score >= settings.occupancy_enter_threshold
+            ):
+                revised = 0.5
+            else:
+                continue
+            if clipped or revised != score.occupancy_score:
+                scores[slot_index] = replace(
+                    score,
+                    occupancy_score=revised,
+                    quality_score=0.0 if clipped else score.quality_score,
+                    fusion_source="texture_review",
+                    texture=SlotTexture(
+                        mean_gray=round(mean, 3),
+                        contrast=round(contrast, 3),
+                        local_contrast=round(detail, 3),
+                    ),
+                )
+        return True
 
     def quality(self, frame: np.ndarray) -> FrameQuality:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -202,12 +295,12 @@ class FrameAnalyzer:
         quality: FrameQuality,
     ) -> tuple[list[SlotScore], bool]:
         boxes = self._detection_regions(occupancy_mask.shape, detections)
-        scores: list[SlotScore] = []
-        likely_occupied = matched = 0
-        for slot in slots:
+        edges: list[float | None] = []
+        matches: list[list[tuple[int, SlotDetectionMatch]]] = [[] for _ in boxes]
+        for index, slot in enumerate(slots):
             region = self._slot_mask_region(occupancy_mask.shape, slot)
             if region is None:
-                scores.append(SlotScore(slot.id, 0.5, 0.0, edge_score=0.5))
+                edges.append(None)
                 continue
 
             rows = slice(region.y, region.y + region.height)
@@ -218,23 +311,37 @@ class FrameAnalyzer:
                 edge = self._normalized_slot_score(
                     edge, frame[rows, cols], region.mask, region.pixels
                 )
+            edges.append(edge)
+            for box_index, match in self._detection_matches(slot, region, boxes):
+                matches[box_index].append((index, match))
+
+        winners, disputed = self._associate_detections(matches, edges)
+        scores: list[SlotScore] = []
+        likely_occupied = matched = 0
+        no_match = SlotDetectionMatch(0.0, 0.0, 0.0, False)
+        for index, (slot, raw_edge) in enumerate(zip(slots, edges, strict=True)):
+            if raw_edge is None:
+                scores.append(SlotScore(slot.id, 0.5, 0.0, edge_score=0.5))
+                continue
+            edge = raw_edge
             if detections is None:
                 scores.append(
                     SlotScore(slot.id, round(edge, 4), quality.quality_score, round(edge, 4))
                 )
                 continue
 
-            match = self._best_detection_match(slot, region, boxes)
+            match = winners.get(index, no_match)
             score, source = self._fuse_score(edge, match)
+            ambiguous = index in disputed
             scores.append(
                 SlotScore(
                     slot_id=slot.id,
-                    occupancy_score=round(score, 4),
-                    quality_score=quality.quality_score,
+                    occupancy_score=0.5 if ambiguous else round(score, 4),
+                    quality_score=0.0 if ambiguous else quality.quality_score,
                     edge_score=round(edge, 4),
                     detection_overlap=round(match.slot_coverage, 4),
                     detection_confidence=round(match.confidence, 4),
-                    fusion_source=source,
+                    fusion_source="ai_ambiguous" if ambiguous else source,
                 )
             )
             if edge >= settings.occupancy_enter_threshold:
@@ -255,6 +362,9 @@ class FrameAnalyzer:
 
     def _slot_mask_region(self, shape: tuple[int, ...], slot: ParkingSlot) -> SlotMaskRegion | None:
         height, width = shape[:2]
+        # Reject implausible coordinates before converting them to OpenCV int32.
+        if any(abs(p.x) > 4 * width or abs(p.y) > 4 * height for p in slot.polygon.points):
+            return None
         points = np.array(
             [(round(point.x), round(point.y)) for point in slot.polygon.points],
             dtype=np.int32,
@@ -718,11 +828,10 @@ class FrameAnalyzer:
             score = min(score, self.fusion_config.spillover_score_cap)
         return score, "ai_marginal"
 
-    def _best_detection_match(
+    def _detection_matches(
         self, slot: ParkingSlot, region: SlotMaskRegion, boxes: list[DetectionRegion]
-    ) -> SlotDetectionMatch:
-        best = SlotDetectionMatch(0.0, 0.0, 0.0, False)
-        for box in boxes:
+    ) -> Iterator[tuple[int, SlotDetectionMatch]]:
+        for index, box in enumerate(boxes):
             # A rectangular detection is all foreground inside its bounds. Only
             # touch the overlapping slice of this stall's mask, never a frame-sized mask.
             left = max(0, box.left - region.x)
@@ -736,17 +845,52 @@ class FrameAnalyzer:
             overlap = cv2.countNonZero(region.mask[top:bottom, left:right])
             if not overlap:
                 continue
-            candidate = SlotDetectionMatch(
-                slot_coverage=overlap / region.pixels,
-                bbox_coverage=overlap / box.pixels,
-                confidence=box.confidence,
-                center_inside_slot=any(
-                    point_in_polygon(point, slot.polygon) for point in box.anchor_points
+            yield (
+                index,
+                SlotDetectionMatch(
+                    slot_coverage=overlap / region.pixels,
+                    bbox_coverage=overlap / box.pixels,
+                    confidence=box.confidence,
+                    center_inside_slot=any(
+                        point_in_polygon(point, slot.polygon) for point in box.anchor_points
+                    ),
                 ),
             )
-            if self._match_strength(candidate) > self._match_strength(best):
-                best = candidate
-        return best
+
+    def _associate_detections(
+        self,
+        matches: list[list[tuple[int, SlotDetectionMatch]]],
+        edges: list[float | None],
+    ) -> tuple[dict[int, SlotDetectionMatch], set[int]]:
+        """One box can support at most one positive. Keep losing evidence for review."""
+        strongest: dict[int, SlotDetectionMatch] = {}
+        owners: dict[int, SlotDetectionMatch] = {}
+        disputed: set[int] = set()
+        for overlaps in matches:
+            candidates = []
+            for index, match in overlaps:
+                strength = self._match_strength(match)
+                if index not in strongest or strength > self._match_strength(strongest[index]):
+                    strongest[index] = match
+                edge = edges[index]
+                if (
+                    edge is not None
+                    and self._fuse_score(edge, match)[0] >= settings.occupancy_enter_threshold
+                ):
+                    candidates.append((strength, index, match))
+            if not candidates:
+                continue
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            strength, index, match = candidates[0]
+            if len(candidates) > 1:
+                disputed.update(i for _, i, _ in candidates)
+                if strength - candidates[1][0] <= self.fusion_config.assignment_margin:
+                    continue
+            if index not in owners or strength > self._match_strength(owners[index]):
+                owners[index] = match
+        # A separate vehicle can still explain the neighbor's occupancy.
+        strongest.update(owners)
+        return strongest, disputed.difference(owners)
 
     def _occupied_score(self, edge_score: float, match: SlotDetectionMatch) -> float:
         score = max(

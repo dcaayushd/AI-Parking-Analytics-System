@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from math import isfinite
 from pathlib import Path
 from typing import Callable
 from uuid import uuid4
@@ -10,13 +12,25 @@ import numpy as np
 
 from app.ai_models.yolov8 import YOLOv8VehicleDetector
 from app.config import settings
-from app.models import ObservationBatchRequest, ParkingSlot
-from app.services.parking import ParkingService
+from app.models import (
+    ObservationBatchRequest,
+    ObservationBatchResponse,
+    ParkingSlot,
+    VehicleDetection,
+)
+from app.services.parking import CameraLayout, ParkingService, StaleFrame
 from app.vision.frame_analyzer import FrameAnalyzer
 from app.vision.overlay import ParkingOverlayRenderer
 from app.vision.slot_scaling import scale_slots_to_frame
 
 ObservationSubmitter = Callable[[ObservationBatchRequest], int]
+FrameObserver = Callable[
+    [np.ndarray, list[ParkingSlot], list[VehicleDetection], ObservationBatchResponse], None
+]
+
+
+class VideoStreamError(ValueError):
+    """Video input failures whose messages are safe to expose in capture status."""
 
 
 @dataclass(frozen=True)
@@ -28,6 +42,14 @@ class VideoProcessingConfig:
     overlay_output: Path | None = None
     snapshot_output: Path | None = None
     slots_override: list[ParkingSlot] | None = None
+    frame_prefix: str = ""
+    trace_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.sample_every < 1:
+            raise ValueError("sample_every must be positive.")
+        if self.max_frames is not None and self.max_frames < 1:
+            raise ValueError("max_frames must be positive.")
 
 
 @dataclass(frozen=True)
@@ -66,68 +88,119 @@ class VideoProcessor:
         config: VideoProcessingConfig,
         should_stop: Callable[[], bool] | None = None,
         submit_observations: ObservationSubmitter | None = None,
+        on_progress: Callable[[VideoProcessingResult], None] | None = None,
+        on_observed: FrameObserver | None = None,
     ) -> VideoProcessingResult:
         stream_id = f"stream-{uuid4().hex}"
-        slots = (
-            config.slots_override
-            if config.slots_override is not None
-            else self._candidate_slots_for_camera(config.camera_id)
-        )
-        if not slots and not settings.allow_uncalibrated:
-            raise ValueError("No calibrated slots available for this camera.")
-        if config.sample_every < 1:
-            raise ValueError("sample_every must be positive.")
-        capture = cv2.VideoCapture(source)
-        if not capture.isOpened():
-            raise ValueError(f"Could not open video stream: {source}")
-
-        frames_read = 0
-        frames_processed = 0
-        events_emitted = 0
-        detections_seen = 0
+        frames_read = frames_processed = events_emitted = detections_seen = 0
         writer: cv2.VideoWriter | None = None
-        source_fps = capture.get(cv2.CAP_PROP_FPS)
-        overlay_fps = max(
-            (source_fps if source_fps > 0 else 20.0) / max(config.sample_every, 1), 1.0
-        )
 
+        def result() -> VideoProcessingResult:
+            return VideoProcessingResult(
+                frames_read=frames_read,
+                frames_processed=frames_processed,
+                events_emitted=events_emitted,
+                detections=detections_seen,
+                overlay_path=str(config.overlay_output) if writer is not None else None,
+            )
+
+        def stopped() -> bool:
+            return should_stop is not None and should_stop()
+
+        if stopped():
+            return result()
+        self._layout(config)
+        live = source.lower().startswith(("rtsp://", "rtsps://", "rtmp://", "rtmps://"))
+        if live:
+            # OpenCV's FFmpeg/GStreamer timeouts must be supplied at open time.
+            timeout_ms = min(max(1, int(1000 * settings.realtime_max_startup_seconds)), 2**31 - 1)
+            capture = cv2.VideoCapture(
+                source,
+                cv2.CAP_ANY,
+                [
+                    cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                    timeout_ms,
+                    cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+                    timeout_ms,
+                ],
+            )
+        else:
+            capture = cv2.VideoCapture(source)
         try:
+            if not capture.isOpened():
+                raise VideoStreamError("Could not open video stream.")
+            fps = capture.get(cv2.CAP_PROP_FPS)
+            overlay_fps = max(
+                (fps if isfinite(fps) and fps > 0 else 20.0) / config.sample_every, 1.0
+            )
             while config.max_frames is None or frames_read < config.max_frames:
-                if should_stop is not None and should_stop():
+                if stopped():
                     break
                 ok, frame = capture.read()
-                if not ok:
+                if stopped():
+                    break
+                if not ok or frame is None or frame.size == 0:
+                    if frames_read == 0:
+                        raise VideoStreamError("No decodable video frames.")
+                    if live:
+                        raise VideoStreamError("Camera stream disconnected.")
                     break
                 frames_read += 1
+                if on_progress:
+                    on_progress(result())
                 if frames_read % config.sample_every != 0:
                     continue
 
-                frame_slots = self._slots_for_frame(config.camera_id, slots, frame)
+                observed_at = datetime.now(timezone.utc)
+                layout = self._layout(config)
+                height, width = frame.shape[:2]
+                frame_slots = scale_slots_to_frame(
+                    config.slots_override if config.slots_override is not None else layout.slots,
+                    layout.camera,
+                    frame_width=width,
+                    frame_height=height,
+                )
                 detections = self.detector.detect_frame(frame)
+                if stopped():
+                    break
                 detections_seen += len(detections)
+                reliable = detections if self.detector.load_error is None else None
                 states_by_slot = {}
                 if frame_slots:
                     analysis = self.analyzer.analyze(
-                        frame,
-                        frame_slots,
-                        detections if self.detector.load_error is None else None,
-                        self.detector.model_version,
+                        frame, frame_slots, reliable, self.detector.model_version
                     )
+                    versions = {slot.layout_version for slot in frame_slots}
+                    observations = [
+                        score.observation(stream_id=stream_id) for score in analysis.scores
+                    ]
+                    for observation in observations:
+                        observation.observed_at = observed_at
                     request = ObservationBatchRequest(
                         camera_id=config.camera_id,
-                        frame_id=f"frame-{frames_read}",
+                        frame_id=f"{config.frame_prefix}frame-{frames_read}",
                         model_version=config.model_version or analysis.model_version,
-                        observations=[
-                            score.observation(stream_id=stream_id) for score in analysis.scores
-                        ],
+                        layout_version=next(iter(versions)) if len(versions) == 1 else None,
+                        observations=observations,
                         blur_score=analysis.quality.blur_score,
                         brightness_score=analysis.quality.brightness_score,
                     )
-                    response = self.parking_service.process_observations(request)
+                    if stopped():
+                        break
+                    try:
+                        response = self.parking_service.process_observations(
+                            request, trace_id=config.trace_id, expected_layout=layout
+                        )
+                    except StaleFrame:
+                        # A recalibration or a newer frame won the race. Resume
+                        # with fresh polygons instead of counting this sample.
+                        continue
                     if submit_observations is None:
                         events_emitted += len(response.events)
                     else:
                         events_emitted += submit_observations(request)
+                    if on_observed:
+                        on_observed(frame, frame_slots, reliable or [], response)
                     states_by_slot = {state.slot_id: state for state in response.states}
 
                 if config.overlay_output is not None or config.snapshot_output is not None:
@@ -135,7 +208,9 @@ class VideoProcessor:
                         frame,
                         frame_slots,
                         states_by_slot,
-                        detections=detections if self.detector.load_error is None else [],
+                        detections=[
+                            d for d in reliable or [] if d.confidence >= settings.yolo_confidence
+                        ],
                     )
 
                     if writer is None and config.overlay_output is not None:
@@ -161,28 +236,20 @@ class VideoProcessor:
                                 f"Could not write overlay snapshot: {config.snapshot_output}"
                             )
                 frames_processed += 1
+                if on_progress:
+                    on_progress(result())
         finally:
+            capture.release()
             if writer is not None:
                 writer.release()
-            capture.release()
+        return result()
 
-        return VideoProcessingResult(
-            frames_read=frames_read,
-            frames_processed=frames_processed,
-            events_emitted=events_emitted,
-            detections=detections_seen,
-            overlay_path=str(config.overlay_output) if writer is not None else None,
-        )
-
-    def _slots_for_frame(
-        self,
-        camera_id: str,
-        slots: list[ParkingSlot],
-        frame: np.ndarray,
-    ) -> list[ParkingSlot]:
-        height, width = frame.shape[:2]
-        camera = self.parking_service.repository.cameras.get(camera_id)
-        return scale_slots_to_frame(slots, camera, frame_width=width, frame_height=height)
+    def _layout(self, config: VideoProcessingConfig) -> CameraLayout:
+        layout = self.parking_service.camera_layout(config.camera_id)
+        slots = config.slots_override if config.slots_override is not None else layout.slots
+        if not slots and not settings.allow_uncalibrated:
+            raise VideoStreamError("No calibrated slots available for this camera.")
+        return layout
 
     def _candidate_slots_for_camera(self, camera_id: str) -> list[ParkingSlot]:
         return self.parking_service.list_slots(camera_id=camera_id)

@@ -395,3 +395,125 @@ def test_visual_fallback_rejects_neighbor_vehicle_spillover() -> None:
     )[0]
 
     assert score.occupancy_score <= 0.35
+
+
+def adjacent_bays() -> list[ParkingSlot]:
+    left = slot("left", end=99)
+    right = slot("right", end=99)
+    for point in right.polygon.points:
+        point.x += 100
+    return [left, right]
+
+
+def test_one_vehicle_cannot_claim_two_bays_even_when_both_have_strong_edges() -> None:
+    frame = np.random.default_rng(21).integers(0, 256, (100, 200, 3), dtype=np.uint8)
+    mask = np.full((100, 200), 255, dtype=np.uint8)
+    analyzer = FrameAnalyzer()
+    bays = adjacent_bays()
+    for order in [bays, bays[::-1]]:
+        for boxes in [[detection(10, 0, 149, 99)], [detection(10, 0, 149, 99)] * 2]:
+            scores = {
+                s.slot_id: s for s in analyzer.score_slots(frame, mask, order, detections=boxes)
+            }
+            assert scores["left"].occupancy_score >= 0.95
+            assert scores["right"].occupancy_score == 0.5
+            assert scores["right"].detection_overlap == 0.5
+            assert scores["right"].quality_score == 0
+    # A car centered on the dividing line does not identify either parking space.
+    tie = [detection(50, 0, 149, 99)]
+    analysis = analyzer.analyze(frame, bays, tie)
+    assert all(s.quality_score == 0 for s in analysis.scores)
+    assert all(s.occupancy_score == 0.5 for s in analysis.scores)
+
+
+def test_distinct_vehicles_keep_their_own_matches_regardless_of_detector_order() -> None:
+    frame = np.random.default_rng(22).integers(0, 256, (100, 200, 3), dtype=np.uint8)
+    mask = np.zeros((100, 200), dtype=np.uint8)
+    detections = [detection(10, 0, 149, 99, 0.98), detection(122, 15, 185, 84, 0.83)]
+    for order in [detections, detections[::-1]]:
+        scores = FrameAnalyzer().score_slots(frame, mask, adjacent_bays(), detections=order)
+        assert [s.detection_confidence for s in scores] == [0.98, 0.83]
+        assert all(s.occupancy_score >= 0.95 for s in scores)
+
+
+def test_texture_review_rejects_cast_shadow_and_retains_concrete_evidence() -> None:
+    frame = np.full((160, 160, 3), 160, dtype=np.uint8)
+    frame[:16, ::2] = 250
+    frame[10:150, 45:85] = 95
+    analyzer = FrameAnalyzer()
+    bay = slot("shaded", 20, 140)
+    cases: list[list[VehicleDetection] | None] = [None, []]
+    for detections in cases:
+        analysis = analyzer.analyze(frame, [bay], detections)
+        score = analysis.scores[0]
+        assert score.edge_score >= 0.85
+        assert score.occupancy_score <= 0.35
+        assert score.fusion_source == "texture_review"
+        evidence = score.observation()
+        assert evidence.texture is not None
+        assert evidence.texture.contrast > evidence.texture.local_contrast
+        assert "texture-review" in analysis.model_version
+
+    # A confidently assigned detector box still takes precedence.
+    detected = analyzer.analyze(frame, [bay], [detection(24, 24, 133, 133)]).scores[0]
+    assert detected.fusion_source == "ai_occupied"
+    assert detected.occupancy_score >= 0.95
+
+
+def test_locally_clipped_stall_stays_unknown_in_an_otherwise_sharp_frame() -> None:
+    frame = np.random.default_rng(7).integers(0, 256, (160, 160, 3), dtype=np.uint8)
+    for intensity in (0, 255):
+        frame[20:141, 20:141] = intensity
+        analysis = FrameAnalyzer().analyze(frame, [slot("blind", 20, 140)], [])
+        assert analysis.quality.quality_score > 0.35
+        assert analysis.scores[0].quality_score == 0.0
+        assert analysis.scores[0].occupancy_score == 0.5
+
+
+def test_interior_texture_recovers_a_missed_neighbor_at_different_exposures() -> None:
+    # Two identical vehicles, only the one on the right has a detector box.
+    car = np.full((100, 100, 3), 143, dtype=np.uint8)
+    car[18:82, 10:90] = 75
+    car[20:80, 22:75] = 122
+    car[25:76, 28:38] = 58
+    car[22:78, 60:70] = 61
+    car[25:75, 40:58] = 165
+    car[48:51, 24:72] = 81
+    for exposure in (0.5, 0.75, 1.0):
+        frame = (np.concatenate([car, car], axis=1) * exposure).astype(np.uint8)
+        result = FrameAnalyzer().analyze(frame, adjacent_bays(), [detection(110, 0, 199, 99)])
+        left, right = result.scores
+        assert left.fusion_source == "texture_review"
+        assert left.occupancy_score >= 0.65
+        assert left.detection_overlap == 0
+        assert right.fusion_source == "ai_occupied"
+
+
+def test_invalid_classifier_outputs_abstain_without_discarding_the_whole_frame() -> None:
+    from unittest.mock import Mock
+
+    frame = np.random.default_rng(23).integers(0, 256, (100, 200, 3), dtype=np.uint8)
+    classifier = Mock(version="test-v1")
+    analyzer = FrameAnalyzer(classifier=classifier)
+    for invalid in (float("nan"), float("inf"), -0.1, 1.1, None):
+        classifier.predict.return_value = [invalid, 0.99]
+        left, right = analyzer.analyze(frame, adjacent_bays()).scores
+        assert left.observation().quality_score == 0
+        assert left.occupancy_score == 0.5
+        assert right.observation().occupancy_score == 0.99
+
+
+def test_repeating_shadows_cannot_override_both_detector_and_shape_evidence() -> None:
+    frame = np.full((100, 200, 3), 128, dtype=np.uint8)
+    # Repeated bands from a fence put high-contrast detail throughout the first bay.
+    for start in range(0, 100, 30):
+        frame[:, start : min(start + 15, 100)] = 86
+        frame[:, start + 15 : min(start + 30, 100)] = 170
+    frame[8:90, 120:190] = 40
+    left, right = (
+        FrameAnalyzer().analyze(frame, adjacent_bays(), [detection(110, 0, 199, 99)]).scores
+    )
+    assert left.edge_score <= 0.35 and left.detection_overlap == 0
+    assert left.fusion_source == "texture_review"
+    assert left.occupancy_score == 0.5
+    assert right.occupancy_score >= 0.95

@@ -124,3 +124,36 @@ def test_batch_client_loads_the_remote_camera_and_its_slots(
     load_camera_layout(repository, "http://testserver/api", "north")
     assert repository.cameras["north"].frame_height == 480
     assert repository.slots["a"].camera_id == "north"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"frame_width": 1920, "frame_height": 1080},
+        {"calibration_version": "v2"},
+        {"enabled": False},
+        {"stream_uri": "file://second.mp4"},
+        {"site_id": "relocated"},
+    ],
+)
+def test_camera_reconfiguration_invalidates_stale_evidence(change: dict[str, Any]) -> None:
+    from app.models import CameraCreate, ObservationBatchRequest, SlotObservationInput
+
+    service = ParkingService(ParkingRepository())
+    camera = CameraCreate(id="north", name="North", site_id="parking", stream_uri="file://a.mp4")
+    service.create_camera(camera)
+    service.repository.upsert_slot(make_slot("bay", "parking"))
+    service.process_observations(
+        ObservationBatchRequest(
+            camera_id=camera.id,
+            observations=[
+                SlotObservationInput(slot_id="bay", occupancy_score=1.0, quality_score=1.0)
+            ],
+        )
+    )
+    service.create_camera(camera.model_copy(update={"name": "Display change"}))
+    assert len(service.list_states()) == 1
+    service.create_camera(camera.model_copy(update=change))
+    assert service.list_states() == []
+    assert service.repository.camera_health[camera.id].status == "down"
+    assert service.event_snapshot() == []

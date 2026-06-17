@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.bootstrap import AppContext
 from app.models import EntryExitSummary, HeatmapResponse, OccupancyPrediction
@@ -25,9 +25,19 @@ def create_analytics_router(get_context: Callable[[], AppContext]) -> APIRouter:
     @router.get("/heatmap", response_model=HeatmapResponse)
     def heatmap(
         site_id: str | None = None,
+        camera_id: str | None = None,
+        cell_size: Annotated[float, Query(ge=1, allow_inf_nan=False)] = 80.0,
         context: AppContext = Depends(get_context),
     ) -> HeatmapResponse:
-        return context.analytics_engine.heatmap([], site_id=site_id)
+        """Count currently occupied slot centers in each camera's pixel grid."""
+        if camera_id is not None and camera_id not in context.repository.cameras:
+            raise HTTPException(status_code=404, detail=f"Unknown camera: {camera_id}")
+        return context.analytics_engine.occupancy_heatmap(
+            context.repository.slot_snapshot(site_id),
+            site_id=site_id,
+            camera_id=camera_id,
+            cell_size=cell_size,
+        )
 
     @router.get("/predictions/occupancy", response_model=OccupancyPrediction)
     def occupancy_prediction(
@@ -36,7 +46,7 @@ def create_analytics_router(get_context: Callable[[], AppContext]) -> APIRouter:
         context: AppContext = Depends(get_context),
     ) -> OccupancyPrediction:
         return context.analytics_engine.predict_occupancy(
-            context.parking.list_states(site_id=site_id),
+            [state for _, state in context.repository.slot_snapshot(site_id)],
             site_id=site_id,
             horizon_minutes=horizon_minutes,
         )

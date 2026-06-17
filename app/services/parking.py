@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from threading import RLock
 from typing import Literal
 from uuid import uuid4
 
@@ -40,6 +40,16 @@ class InvalidObservation(ValueError):
     """A known camera or slot received inconsistent frame data."""
 
 
+class StaleFrame(InvalidObservation):
+    """A newer observation or a calibration edit superseded an in-flight frame."""
+
+
+@dataclass(frozen=True)
+class CameraLayout:
+    camera: Camera
+    slots: tuple[ParkingSlot, ...]
+
+
 class ParkingService:
     def __init__(
         self,
@@ -47,7 +57,7 @@ class ParkingService:
         occupancy_engine: OccupancyEngine | None = None,
     ) -> None:
         self.repository = repository
-        self._lock = RLock()
+        self._lock = repository.lock
         self._last_confirmed: dict[str, OccupancyState] = {}
         self.occupancy_engine = occupancy_engine or OccupancyEngine(
             enter_threshold=settings.occupancy_enter_threshold,
@@ -57,7 +67,27 @@ class ParkingService:
     def create_camera(self, request: CameraCreate) -> Camera:
         camera = Camera(**request.model_dump())
         with self._lock:
+            previous = self.repository.cameras.get(camera.id)
+            if previous is not None and "stream_uri" not in request.model_fields_set:
+                camera.stream_uri = previous.stream_uri
+            if previous is not None and (
+                previous.site_id != camera.site_id
+                or previous.stream_uri != camera.stream_uri
+                or previous.enabled != camera.enabled
+                or previous.calibration_version != camera.calibration_version
+                or previous.frame_width != camera.frame_width
+                or previous.frame_height != camera.frame_height
+            ):
+                for slot in self.repository.slots.values():
+                    if self._belongs_to_camera(slot, previous):
+                        self._reset_slot(slot.id)
+                self.repository.camera_health.pop(camera.id, None)
             return self.repository.upsert_camera(camera)
+
+    def _reset_slot(self, slot_id: str) -> None:
+        self.repository.occupancy.pop(slot_id, None)
+        self.occupancy_engine.reset(slot_id)
+        self._last_confirmed.pop(slot_id, None)
 
     def create_slot(self, request: ParkingSlotCreate) -> ParkingSlot:
         slot = ParkingSlot(**request.model_dump())
@@ -78,13 +108,22 @@ class ParkingService:
                 or previous.polygon != saved.polygon
                 or previous.site_id != saved.site_id
             ):
-                self.repository.occupancy.pop(saved.id, None)
-                self.occupancy_engine.reset(saved.id)
-                self._last_confirmed.pop(saved.id, None)
+                self._reset_slot(saved.id)
             return saved
 
+    def camera_layout(self, camera_id: str) -> CameraLayout:
+        """Snapshot the calibration without holding a lock during inference."""
+        with self._lock:
+            camera = self.repository.cameras.get(camera_id)
+            if camera is None:
+                raise ValueError(f"Unknown camera: {camera_id}")
+            if not camera.enabled:
+                raise InvalidObservation(f"Disabled camera: {camera_id}")
+            return CameraLayout(camera=camera, slots=tuple(self.list_slots(camera_id=camera_id)))
+
     def list_cameras(self, site_id: str | None = None) -> list[Camera]:
-        cameras = list(self.repository.cameras.values())
+        with self._lock:
+            cameras = list(self.repository.cameras.values())
         if site_id is not None:
             cameras = [camera for camera in cameras if camera.site_id == site_id]
         return sorted(cameras, key=lambda camera: camera.id)
@@ -97,25 +136,25 @@ class ParkingService:
         include_inactive: bool = False,
         camera_id: str | None = None,
     ) -> list[ParkingSlot]:
-        slots = list(self.repository.slots.values())
-        if camera_id is not None:
-            camera = self.repository.cameras.get(camera_id)
-            if camera is None:
+        with self._lock:
+            camera = self.repository.cameras.get(camera_id) if camera_id is not None else None
+            if camera_id is not None and camera is None:
                 raise ValueError(f"Unknown camera: {camera_id}")
-            slots = [slot for slot in slots if self._belongs_to_camera(slot, camera)]
-        if not include_inactive:
-            slots = [slot for slot in slots if slot.active]
-        if site_id is not None:
-            slots = [slot for slot in slots if slot.site_id == site_id]
-        if zone_id is not None:
-            slots = [slot for slot in slots if slot.zone_id == zone_id]
-        if state is not None:
-            slots = [
-                slot
-                for slot in slots
-                if self.repository.occupancy.get(slot.id)
-                and self.repository.occupancy[slot.id].state == state
-            ]
+            slots = []
+            for slot in self.repository.slots.values():
+                if not include_inactive and not slot.active:
+                    continue
+                if site_id is not None and slot.site_id != site_id:
+                    continue
+                if zone_id is not None and slot.zone_id != zone_id:
+                    continue
+                if camera is not None and not self._belongs_to_camera(slot, camera):
+                    continue
+                if state is not None:
+                    current = self.repository.occupancy.get(slot.id)
+                    if (current.state if current else OccupancyState.unknown) != state:
+                        continue
+                slots.append(slot)
         return sorted(slots, key=lambda slot: slot.id)
 
     def _belongs_to_camera(self, slot: ParkingSlot, camera: Camera) -> bool:
@@ -127,30 +166,21 @@ class ParkingService:
         return sum(c.site_id == slot.site_id for c in self.repository.cameras.values()) == 1
 
     def list_states(self, site_id: str | None = None) -> list[SlotOccupancy]:
-        states = list(self.repository.occupancy.values())
-        active_slot_ids = {slot.id for slot in self.repository.slots.values() if slot.active}
-        states = [state for state in states if state.slot_id in active_slot_ids]
-        if site_id is not None:
-            site_slots = {
-                slot.id for slot in self.repository.slots.values() if slot.site_id == site_id
-            }
-            states = [state for state in states if state.slot_id in site_slots]
+        states = [state for _, state in self.repository.slot_snapshot(site_id) if state is not None]
         return sorted(states, key=lambda state: state.slot_id)
 
     def top_down_view(self, site_id: str | None = None) -> TopDownLotView:
-        slots = self.list_slots(site_id=site_id)
+        with self._lock:
+            snapshot = self.repository.slot_snapshot(site_id)
+            cameras = self.list_cameras(site_id=site_id)
         views: list[ParkingSlotView] = []
         max_x = 1.0
         max_y = 1.0
-        cameras = self.list_cameras(site_id=site_id)
         primary_camera = cameras[0] if cameras else None
-        for slot in slots:
+        for slot, state in sorted(snapshot, key=lambda item: item[0].id):
             for point in slot.polygon.points:
                 max_x = max(max_x, point.x)
                 max_y = max(max_y, point.y)
-            state = self.repository.occupancy.get(slot.id)
-            if state is None:
-                continue
             views.append(
                 ParkingSlotView(
                     slot_id=slot.id,
@@ -158,11 +188,11 @@ class ParkingService:
                     zone_id=slot.zone_id,
                     slot_type=slot.slot_type,
                     polygon=slot.polygon,
-                    state=state.state,
-                    confidence=state.confidence,
-                    camera_id=state.camera_id,
-                    layout_version=state.layout_version,
-                    observed_at=state.observed_at,
+                    state=state.state if state else OccupancyState.unknown,
+                    confidence=state.confidence if state else 0.0,
+                    camera_id=state.camera_id if state else slot.camera_id,
+                    layout_version=slot.layout_version,
+                    observed_at=state.observed_at if state else None,
                 )
             )
         width = (
@@ -186,10 +216,18 @@ class ParkingService:
         *,
         trace_id: str | None = None,
         is_reference: bool = False,
+        expected_layout: CameraLayout | None = None,
     ) -> ObservationBatchResponse:
         # Capture workers and HTTP requests share one state machine. Validate
         # the whole frame before advancing any counters or saving any events.
         with self._lock:
+            # Upserts replace whole models. Identity also detects edits that
+            # reuse a layout version or change a polygon and then change it back.
+            if expected_layout is not None and (
+                self.repository.cameras.get(request.camera_id) is not expected_layout.camera
+                or any(self.repository.slots.get(s.id) is not s for s in expected_layout.slots)
+            ):
+                raise StaleFrame("Camera calibration changed during inference.")
             self._validate_observations(request)
             return self._apply_observations(
                 request, trace_id or f"trace-{uuid4().hex}", is_reference
@@ -220,7 +258,7 @@ class ParkingService:
                 and observation.observed_at is not None
                 and observation.observed_at <= previous.observed_at
             ):
-                raise InvalidObservation(f"Stale observation: {slot.id}")
+                raise StaleFrame(f"Stale observation: {slot.id}")
 
     def _apply_observations(
         self, request: ObservationBatchRequest, trace_id: str, is_reference: bool
@@ -265,6 +303,9 @@ class ParkingService:
             state = SlotOccupancy(
                 slot_id=slot.id,
                 is_reference=is_reference,
+                occupied_since=state_record.occupied_since
+                if next_state == OccupancyState.occupied and not is_reference
+                else None,
                 state=next_state,
                 confidence=confidence,
                 camera_id=request.camera_id,
@@ -402,11 +443,37 @@ class ParkingService:
         cap = 0.99
         if fusion_source == "edge_only":
             cap = 0.93
-        elif fusion_source == "ai_marginal":
+        elif fusion_source in {"ai_marginal", "texture_review"}:
             cap = 0.78
         elif next_state == OccupancyState.occupied and fusion_source == "ai_suppressed":
             cap = 0.55
         return round(min(max(confidence, 0.0), cap), 4)
+
+    def mark_capture_failed(self, camera_id: str, trace_id: str | None, reason: str) -> None:
+        """Withdraw just this worker's readings without inventing a new frame or exit."""
+        with self._lock:
+            health = self.repository.camera_health[camera_id]
+            for state in self.repository.occupancy.values():
+                if state.camera_id == camera_id and state.trace_id == trace_id:
+                    self.repository.save_state(
+                        state.model_copy(
+                            update={
+                                "state": OccupancyState.unknown,
+                                "confidence": 0.0,
+                                "occupied_since": None,
+                            }
+                        )
+                    )
+            self.repository.update_camera_health(
+                health.model_copy(
+                    update={
+                        "status": "down",
+                        "frame_rate": 0.0,
+                        "reason": reason,
+                        "unknown_state_rate": 1.0,
+                    }
+                )
+            )
 
     def _update_camera_health(
         self,
